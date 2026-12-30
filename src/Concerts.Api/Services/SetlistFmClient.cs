@@ -58,8 +58,9 @@ public class SetlistFmClient(HttpClient http, IOptions<LookupOptions> options, I
         var who = musicBrainzId is null ? $"artistName={Uri.EscapeDataString(band)}" : $"artistMbid={Uri.EscapeDataString(musicBrainzId)}";
         using var doc = await GetAsync($"rest/1.0/search/setlists?{who}&date={date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)}", Day, ct);
         if (doc is null) return null;
-        var match = doc.RootElement.List("setlist").FirstOrDefault(s => (s.Get("artist") ?? default).Text("name") is { } n && Names.Same(n, band));
-        return match.ValueKind == JsonValueKind.Undefined ? null : ParseSet(match);
+        // a band can be there twice in a day, for a DJ set next to the concert, say: the one with the most songs is it
+        return doc.RootElement.List("setlist").Where(s => (s.Get("artist") ?? default).Text("name") is { } n && Names.Same(n, band))
+            .Select(ParseSet).OfType<SetList>().MaxBy(s => s.Songs.Count);
     }
 
     private async Task<(List<Show> Shows, int Total, int PerPage)> SearchAsync(string query, CancellationToken ct)

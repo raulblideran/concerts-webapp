@@ -216,6 +216,18 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
         Assert.Single((await app.Editor.GetFromJsonAsync<JsonElement>($"/api/acts/{ids[0]}/setlist")).Items("songs"));
         Assert.Equal(HttpStatusCode.NoContent, (await app.Editor.GetAsync($"/api/acts/{ids[1]}/setlist")).StatusCode);
     }
+
+    [Fact]
+    public async Task A_band_listed_twice_in_a_day_shows_the_set_with_the_songs()
+    {
+        // Creeper at Download 2026: a DJ set with no songs listed came first
+        app.Web.Json($"{Setlist}search/setlists?artistName=Twice%20Band&date=10-12-2025",
+            $$"""{"total":2,"setlist":[{{SetJson("tw1", "Twice Band")}},{{SetJson("tw2", "Twice Band", """{"song":[{"name":"One"},{"name":"Two"}]}""")}}]}""");
+        var c = await app.AddAsync(new { kind = "Concert", date = "2025-12-10", acts = new[] { new { band = "Twice Band", role = "Headliner" } } });
+        var set = await app.Editor.GetFromJsonAsync<JsonElement>($"/api/acts/{c.Items("acts")[0].Id()}/setlist");
+        Assert.Equal(2, set.Items("songs").Count());
+        Assert.EndsWith("tw2.html", set.Str("url"));
+    }
 }
 
 /// <summary>Which of a band's pictures is used, and choosing another.</summary>
