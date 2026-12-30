@@ -210,15 +210,23 @@ var buildVersion = DateTime.TryParseExact(buildInfo.GetValueOrDefault("BuildVers
 var buildStamp = buildInfo.GetValueOrDefault("BuildStamp") ?? buildVersion;
 app.MapGet("/api/version", () => Results.Ok(new { version = buildVersion }));
 
-// Pages are rendered from wwwroot with the version filled in and cache-busting script/stylesheet URLs.
+// Pages are rendered from wwwroot with their shared parts, the version and cache-busting script/stylesheet URLs filled
+// in. "<!-- include topbar /bands -->" is partials/topbar.html, with {{arg}} and the link to /bands marked as this page's.
 // {{stamp}} is for URLs built at runtime (the theme stylesheets).
-string RenderPage(string file) =>
-    System.Text.RegularExpressions.Regex.Replace(
-            File.ReadAllText(Path.Combine(app.Environment.WebRootPath, file)),
-            @"(src|href)=""((?:js|css)/[\w./-]+\.(?:js|css))""",
-            m => $"{m.Groups[1].Value}=\"{m.Groups[2].Value}?v={buildStamp}\"")
+string ReadPage(string file) => File.ReadAllText(Path.Combine(app.Environment.WebRootPath, file));
+string RenderPage(string file)
+{
+    var html = System.Text.RegularExpressions.Regex.Replace(ReadPage(file), @"<!-- include (\w+)(?: (\S+))? -->", m =>
+    {
+        var arg = m.Groups[2].Value;
+        var part = ReadPage($"partials/{m.Groups[1].Value}.html").TrimEnd().Replace("{{arg}}", arg);
+        return arg == "" ? part : part.Replace($"href=\"{arg}\"", $"href=\"{arg}\" aria-current=\"page\"");
+    });
+    return System.Text.RegularExpressions.Regex.Replace(html, @"(src|href)=""/((?:js|css)/[\w./-]+\.(?:js|css))""",
+            m => $"{m.Groups[1].Value}=\"/{m.Groups[2].Value}?v={buildStamp}\"")
         .Replace("{{version}}", buildVersion)
         .Replace("{{stamp}}", buildStamp);
+}
 var renderedPages = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
 string Rendered(string file) => app.Environment.IsDevelopment() ? RenderPage(file) : renderedPages.GetOrAdd(file, RenderPage);
 IResult Page(HttpContext ctx, string file)

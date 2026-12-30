@@ -7,7 +7,13 @@ namespace Concerts.Api.Services;
 /// <summary>What TheAudioDB knows about a band. Links to pictures are its own; BandMetadataService keeps copies.</summary>
 public record AudioDbArtist(
     string Id, string Name, string? Genre, string? Country, int? FormedYear, string? Bio, string? Website,
-    string? MusicBrainzId, string? PhotoUrl, string? LogoUrl, string? ArtUrl);
+    string? MusicBrainzId, List<string> Photos, List<string> Logos, List<string> Arts)
+{
+    // the first photo and logo are the ones their page leads with; the last wide picture is the newest shoot
+    public string? PhotoUrl => Photos.FirstOrDefault();
+    public string? LogoUrl => Logos.FirstOrDefault();
+    public string? ArtUrl => Arts.LastOrDefault();
+}
 
 /// <summary>theaudiodb.com: a band's genre, home, biography, logo and pictures.</summary>
 public class AudioDbClient(HttpClient http, IOptions<LookupOptions> options)
@@ -46,10 +52,12 @@ public class AudioDbClient(HttpClient http, IOptions<LookupOptions> options)
             a.Text("strBiographyEN") ?? a.Text("strBiography"),
             Contracts.Links.Error(website, "") is null ? website : null,
             Guid.TryParse(a.Text("strMusicBrainzID"), out var mbid) ? mbid.ToString() : null,
-            a.Text("strArtistThumb"),
-            a.Text("strArtistLogo"),
-            a.Text("strArtistFanart") ?? a.Text("strArtistWideThumb"));
+            Links(a, "strArtistThumb"),
+            Links(a, "strArtistLogo", "strArtistClearart"),
+            Links(a, "strArtistWideThumb", "strArtistFanart", "strArtistFanart2", "strArtistFanart3", "strArtistFanart4"));
     }
+
+    private static List<string> Links(JsonElement a, params string[] fields) => fields.Select(f => a.Text(f)).OfType<string>().Distinct().ToList();
 }
 
 /// <summary>A band Deezer has, for the form's suggestions.</summary>

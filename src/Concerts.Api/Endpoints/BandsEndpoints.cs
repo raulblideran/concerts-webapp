@@ -54,6 +54,23 @@ public static class BandsEndpoints
                 : Results.Problem("The band sites aren't answering. Try again in a minute.", statusCode: 502);
         }).RequireRateLimiting("lookup");
 
+        // The pictures TheAudioDB has of them, to choose from. The page fetches the chosen one through
+        // /api/concerts/picture-from and saves it like any other.
+        write.MapGet("/{id:int}/pictures", async (int id, ConcertsDbContext db, AudioDbClient audioDb, CancellationToken ct) =>
+        {
+            if (await db.Bands.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) is not { } b) return Results.NotFound();
+            try
+            {
+                var found = await audioDb.FindAsync(b.Name, b.AudioDbId, b.MusicBrainzId, ct);
+                List<string> Safe(List<string>? links) => (links ?? []).Where(l => PictureClient.IsKnown(l, out _)).ToList();
+                return Results.Ok(new { photo = Safe(found?.Photos), logo = Safe(found?.Logos), art = Safe(found?.Arts) });
+            }
+            catch (LookupUnavailableException e)
+            {
+                return Results.Problem($"{e.Site} isn't answering. Try again in a moment.", statusCode: 502);
+            }
+        }).RequireRateLimiting("lookup");
+
         // Your own picture of them; the body is the picture itself
         write.MapPut("/{id:int}/image/{kind}", async (int id, string kind, HttpRequest request, ConcertsDbContext db, BandMetadataService meta, CancellationToken ct) =>
         {

@@ -52,6 +52,29 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
     }
 
     [Fact]
+    public async Task Every_picture_of_a_band_is_offered_and_the_newest_wide_one_is_used()
+    {
+        app.Web.Json($"{AudioDb}search.php?s=Many%20Shoots", """
+            {"artists":[{"idArtist":"77","strArtist":"Many Shoots","strArtistThumb":"https://r2.theaudiodb.com/m.jpg",
+             "strArtistFanart":"https://r2.theaudiodb.com/old.jpg","strArtistFanart2":"https://evil.example/x.jpg","strArtistFanart3":"https://r2.theaudiodb.com/new.jpg"}]}
+            """);
+        app.Web.Json($"{AudioDb}artist.php?i=77", """
+            {"artists":[{"idArtist":"77","strArtist":"Many Shoots","strArtistThumb":"https://r2.theaudiodb.com/m.jpg",
+             "strArtistFanart":"https://r2.theaudiodb.com/old.jpg","strArtistFanart2":"https://evil.example/x.jpg","strArtistFanart3":"https://r2.theaudiodb.com/new.jpg"}]}
+            """);
+        app.Web.Picture("https://r2.theaudiodb.com/", TestPictures.Png(40, 20));
+        var b = await LookUpAsync("Many Shoots");
+        Assert.NotNull(b.ArtUpdatedAt);
+        Assert.Contains(app.Web.Asked, u => u.EndsWith("/new.jpg"));
+        Assert.DoesNotContain(app.Web.Asked, u => u.EndsWith("/old.jpg"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync($"/api/bands/{b.Id}/pictures")).StatusCode);
+        var offered = await app.Editor.GetFromJsonAsync<JsonElement>($"/api/bands/{b.Id}/pictures");
+        Assert.Equal(["https://r2.theaudiodb.com/old.jpg", "https://r2.theaudiodb.com/new.jpg"], offered.GetProperty("art").EnumerateArray().Select(x => x.GetString()!));
+        Assert.Single(offered.GetProperty("photo").EnumerateArray());
+    }
+
+    [Fact]
     public async Task A_band_the_audio_db_lacks_gets_its_photo_from_deezer_by_exact_name()
     {
         app.Web.Json($"{AudioDb}search.php?s=Small%20Act", """{"artists":null}""");
