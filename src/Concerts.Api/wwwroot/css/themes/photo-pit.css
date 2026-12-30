@@ -1,0 +1,163 @@
+/* Photo pit: a gig photographer's prints. Every photograph is black and white, the banner's from the Guns N' Roses
+   night at Villa Park (img/photo-pit/, js/theme.js), and one you point at shows its colours. What you marked, your
+   ratings, is ringed in red grease pencil, as on a contact sheet: the only colour besides the bands' logos.
+   Names are in League Gothic, the headline face of the old music papers. */
+
+@import url("https://fonts.googleapis.com/css2?family=League+Gothic&display=swap");
+
+:root[data-theme="photo-pit"] {
+    --bg: #0a0a0a;
+    --bg-2: #242424;
+    --surface: #161616;
+    --surface-2: #0f0f0f;
+    --raised: #2b2b2b;
+    --ink: #f6f6f6;
+    --ink-2: #d2d2d2;
+    --ink-3: #ababab;
+    --line: rgba(255, 255, 255, 0.13);
+    --line-strong: rgba(255, 255, 255, 0.28);
+    --accent: #f6f6f6;
+    --accent-ink: #0a0a0a;
+    --accent-2: #5c5c5c;
+    --gold: #f3cd5b;
+    --gold-ink: #241800;
+    --ok: #9ccf9c;
+    --warn: #f3cd5b;
+    --danger: #ff8078;
+    --tag-festival: #d2d2d2;
+    --poster-bg: #242424;
+    --overlay: rgba(6, 6, 6, 0.88);
+    --focus: #ffffff;
+    --chart-1: #dc4a3b;
+    --chart-2: #4f7fc4;
+    --chart-3: #b13f6f;
+    --chart-4: #11afbd;
+    --chart-5: #338341;
+    --chart-6: #7b5c9f;
+    --chart-7: #b68620;
+    --viz-main: #b9b9b9;
+    --viz-seq: #d9d9d9;
+    --viz-hi: #ff4a3a;
+    --pit-pencil: #ff4433;
+    /* a ring drawn by hand, its ends crossing */
+    --pit-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath stroke-width='6.5' d='M70 9C44 0 12 14 7 44c-5 30 18 51 45 50 28-1 44-24 41-49C90 22 66 8 38 12'/%3E%3Cpath stroke-width='3' d='M74 12C50 2 18 12 11 40'/%3E%3C/svg%3E");
+
+    --font-display: "League Gothic", "Arial Narrow", sans-serif;
+    --display-weight: 400;
+    --display-stretch: 100%;
+    --display-tracking: 0;
+    --cover-fit: 196;
+    --map-hue: 0deg;
+    --map-sepia: 0;
+    --map-colour: 0;
+
+    --radius: 2px;
+    --radius-sm: 2px;
+}
+
+[data-theme="photo-pit"] body::before {
+    background-image: url("../../img/bg/photo-pit.webp");
+}
+
+/* ---------- every photograph is a print; the logos keep their colours ---------- */
+
+[data-theme="photo-pit"] :is(main, .ticket) img:not(.band-logo, .leaflet-tile, .editor img) {
+    filter: grayscale(1) contrast(1.08);
+    transition: filter 0.35s ease;
+}
+
+[data-theme="photo-pit"] :is(.card, .wall-item, .scene, .spine, .ticket-poster, .band-row, .flow-item, .stage-strip button):is(:hover, :focus-visible) img:not(.band-logo) {
+    filter: none;
+}
+
+/* ---------- the banner ---------- */
+
+[data-theme="photo-pit"] .hero-art {
+    top: -56px;
+}
+
+/* black and white has more bright spots than the colours did */
+[data-theme="photo-pit"][data-banner="slim"] .hero-shade {
+    background: linear-gradient(90deg, rgba(10, 10, 10, 0.9), rgba(10, 10, 10, 0.68) 24%, rgba(10, 10, 10, 0.05) 42% 56%, rgba(10, 10, 10, 0.82) 74%), linear-gradient(rgba(10, 10, 10, 0.62), transparent 70px);
+}
+
+[data-theme="photo-pit"][data-banner="slim"] .hero-title {
+    font-size: clamp(50px, 5.2vw, 82px);
+    line-height: 0.92;
+}
+
+/* ---------- ratings: ringed in grease pencil ---------- */
+
+[data-theme="photo-pit"] .rating {
+    height: 2.75em;
+    padding-top: 0.66em;
+    color: #fff;
+    text-shadow: 0 0 6px #000, 0 0 2px #000;
+}
+
+[data-theme="photo-pit"] .rating::before {
+    inset: -0.12em;
+    background: var(--pit-pencil);
+    -webkit-mask-image: var(--pit-ring);
+    mask-image: var(--pit-ring);
+}
+
+/* on a photo it needs the dark behind it */
+[data-theme="photo-pit"] .rating::after {
+    content: "";
+    position: absolute;
+    inset: 0.12em;
+    z-index: -2;
+    border-radius: 50%;
+    background: rgba(10, 10, 10, 0.72);
+}
+
+[data-theme="photo-pit"] .rating-gold {
+    color: var(--gold);
+}
+
+[data-theme="photo-pit"] .rating-gold::before {
+    background: var(--gold);
+}
+
+/* ---------- pieces ---------- */
+
+[data-theme="photo-pit"] .gig-cover.is-type-0 {
+    --paper: #e9e9e9;
+    --type: #0f0f0f;
+}
+
+[data-theme="photo-pit"] .gig-cover.is-type-1 {
+    --paper: #8f8f8f;
+    --type: #0f0f0f;
+}
+
+[data-theme="photo-pit"] .gig-cover.is-type-2 {
+    --paper: #161616;
+    --type: #f1f1f1;
+}
+
+/* the narrowest letters: every name a size up */
+[data-theme="photo-pit"] .card-title {
+    font-size: 26px;
+    line-height: 1;
+}
+
+[data-theme="photo-pit"] .bill {
+    font-size: clamp(24px, 2vw, 34px);
+}
+
+[data-theme="photo-pit"] :is(.venue-title, .year-bill-name) {
+    font-size: 30px;
+    line-height: 1;
+}
+
+[data-theme="photo-pit"] .panel-heading {
+    font-size: 34px;
+}
+
+@media (max-width: 640px) {
+    [data-theme="photo-pit"] .card-title {
+        font-size: 23px;
+    }
+}

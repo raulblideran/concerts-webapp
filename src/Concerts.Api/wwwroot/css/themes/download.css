@@ -1,0 +1,181 @@
+/* Download: the festival's 2026 poster. Black rock cracking open over molten orange behind the banner
+   (img/download/lava.webp, drawn for this theme) with the year's logo on it, and nearly gone cold behind the pages.
+   Names are in Saira at its narrowest, the nearest to the poster's own squared letters. Only the seams glow. */
+
+@import url("https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@800&display=swap");
+
+:root[data-theme="download"] {
+    --bg: #0b0a0a;
+    --bg-2: #242021;
+    --surface: #181617;
+    --surface-2: #100f0f;
+    --raised: #2d282a;
+    --ink: #f8f4f1;
+    --ink-2: #d8d0cb;
+    --ink-3: #b7ada7;
+    --line: rgba(255, 226, 206, 0.13);
+    --line-strong: rgba(255, 226, 206, 0.28);
+    --accent: #ff7a1f;
+    --accent-ink: #1c0900;
+    --accent-2: #8f2c08;
+    --gold: #ffcb45;
+    --gold-ink: #2a1700;
+    --ok: #93d08d;
+    --warn: #ffcb45;
+    --danger: #ff8b80;
+    --tag-festival: #86cfe6;
+    --poster-bg: #242021;
+    --overlay: rgba(8, 6, 6, 0.86);
+    --focus: #ffffff;
+    --chart-1: #dd6420;
+    --chart-2: #4478b8;
+    --chart-3: #a98216;
+    --chart-4: #b04f86;
+    --chart-5: #27aeba;
+    --chart-6: #338341;
+    --chart-7: #a26bd0;
+    --viz-hi: #f8f4f1;
+
+    --font-display: "Saira Extra Condensed", "Arial Narrow", sans-serif;
+    --display-weight: 800;
+    --display-stretch: 100%;
+    --display-tracking: -0.005em;
+    --cover-fit: 172;
+    --map-hue: 345deg;
+    --map-sepia: 0.6;
+    --map-colour: 1.5;
+
+    --radius: 4px;
+    --radius-sm: 3px;
+    --pick-paint: linear-gradient(165deg, #ffb638 4%, #ff6a14 46%, #a82805);
+    --dl-seam: linear-gradient(#ff4b0a00, #ff5a12 12%, #ffb03a 50%, #ff5a12 88%, #ff4b0a00);
+}
+
+[data-theme="download"] body::before {
+    background-image: url("../../img/bg/download.webp");
+    filter: brightness(0.4); /* small text runs over the seams */
+}
+
+/* ---------- the banner: the rock splitting, from behind the top bar down into the page ---------- */
+
+[data-theme="download"] .hero-art {
+    top: -56px;
+}
+
+[data-theme="download"] .dl-lava {
+    position: absolute;
+    inset: 0;
+    background: url("../../img/download/lava.webp") 50% 34% / max(100%, 1500px) auto no-repeat;
+    -webkit-mask-image: linear-gradient(#000 45%, transparent);
+    mask-image: linear-gradient(#000 45%, transparent);
+    animation: photo-in 0.9s ease both;
+}
+
+/* dark behind the words at both ends */
+[data-theme="download"] .dl-lava::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(11, 10, 10, 0.88), rgba(11, 10, 10, 0.72) 22%, transparent 42% 64%, rgba(11, 10, 10, 0.8) 84%), linear-gradient(rgba(11, 10, 10, 0.5), transparent 64px);
+}
+
+[data-theme="download"] .dl-logo {
+    position: absolute;
+    left: 50%;
+    top: 82px;
+    width: clamp(260px, 25vw, 400px);
+    transform: translateX(-50%);
+    filter: drop-shadow(0 0 7px #ff7a1a) drop-shadow(0 0 22px rgba(255, 84, 10, 0.85));
+}
+
+[data-theme="download"][data-banner="slim"] .hero-title {
+    font-size: clamp(44px, 4.6vw, 72px);
+}
+
+/* ---------- pieces ---------- */
+
+[data-theme="download"] .rating {
+    color: #1d0900;
+}
+
+[data-theme="download"] .rating-gold {
+    color: var(--gold-ink);
+}
+
+/* the days of a festival, parted by a seam of it */
+[data-theme="download"] .bill-day + .bill-day::before {
+    background: var(--dl-seam);
+    box-shadow: 0 0 14px rgba(255, 90, 18, 0.55);
+}
+
+[data-theme="download"] .bill-day h3 {
+    color: var(--gold);
+}
+
+[data-theme="download"] .gig-cover.is-type-0 {
+    --paper: #d9480f;
+    --type: #fff3e6;
+}
+
+[data-theme="download"] .gig-cover.is-type-1 {
+    --paper: #ffc23a;
+    --type: #2a1200;
+}
+
+[data-theme="download"] .gig-cover.is-type-2 {
+    --paper: #1c1819;
+    --type: #ff8a35;
+}
+
+/* narrow letters: every name a size up */
+[data-theme="download"] .card-title {
+    font-size: 24px;
+    line-height: 1.02;
+}
+
+[data-theme="download"] .bill {
+    font-size: clamp(22px, 1.8vw, 31px);
+}
+
+[data-theme="download"] :is(.venue-title, .year-bill-name) {
+    font-size: 27px;
+    line-height: 1.02;
+}
+
+/* the banner is lower in a short window */
+@media (max-height: 820px) {
+    [data-theme="download"] .dl-logo {
+        top: 62px;
+        width: clamp(240px, 22vw, 320px);
+    }
+}
+
+@media (max-width: 1000px) {
+    [data-theme="download"] .dl-logo {
+        display: none;
+    }
+}
+
+@media (max-width: 760px) {
+    [data-theme="download"] .bill-day + .bill-day::before {
+        background: linear-gradient(90deg, #ff4b0a00, #ff5a12 22%, #ffb03a 50%, #ff5a12 78%, #ff4b0a00);
+    }
+}
+
+@media (max-width: 640px) {
+    [data-theme="download"] .dl-lava {
+        background-size: auto 380px;
+        background-position: 44% 0;
+    }
+    [data-theme="download"] .dl-lava::after {
+        background: linear-gradient(rgba(11, 10, 10, 0.35), rgba(11, 10, 10, 0.7) 60%);
+    }
+    [data-theme="download"] .card-title {
+        font-size: 22px;
+    }
+}
+
+/* the form's longer name needs the logo's place */
+[data-theme="download"] body:has(.editor-page) .dl-logo {
+    display: none;
+}

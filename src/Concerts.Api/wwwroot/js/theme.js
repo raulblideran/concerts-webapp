@@ -26,6 +26,9 @@
     const live = (name, ...pos) => pos.map((p, i) => ({ src: `/img/live/${name}-${i + 1}.webp`, pos: p, credit: UNSPLASH }));
     const AUDIODB = `Photo via <a class="link" href="https://www.theaudiodb.com/" target="_blank" rel="noopener">TheAudioDB</a>`;
 
+    const FROM_ZERO = `Artwork from Linkin Park's <a class="link" href="https://www.linkinpark.com/" target="_blank" rel="noopener">From Zero</a>`;
+    const villaPark = (shot) => `Guns N' Roses at Villa Park, 23 June 2025, by <a class="link" href="https://commons.wikimedia.org/wiki/File:${shot}_Guns_N%27_Roses_-_Villa_Park_2025.jpg" target="_blank" rel="noopener">syamaner</a>, <a class="link" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, turned black and white`;
+
     const THEMES = [
         {
             id: DEFAULT,
@@ -72,6 +75,47 @@
             photos: [
                 { src: "/img/ice-nine-kills/scream.webp", pos: "50% 26%", credit: AUDIODB },
                 { src: "/img/ice-nine-kills/barber.webp", pos: "50% 30%", credit: AUDIODB },
+            ],
+        },
+        {
+            id: "download",
+            name: "Download",
+            note: "Donington 2026: black rock over molten orange",
+            swatch: "linear-gradient(135deg,#1c1a1b 48%,#ff7a1f 50%,#ffcb45)",
+            thumbStyle: "background:url(/img/download/lava.webp) 44% 60%/420% auto",
+            color: "#0b0a0a",
+            tagline: "Donington Park, the home of rock",
+            art: `<div class="dl-lava"></div><img class="dl-logo" src="/img/download/logo.webp" alt="">`,
+            credit: `Logo from <a class="link" href="https://downloadfestival.co.uk/" target="_blank" rel="noopener">Download Festival</a> 2026`,
+            photos: [],
+        },
+        {
+            id: "from-zero",
+            name: "From Zero",
+            note: "Linkin Park: orchid paint in petrol water",
+            swatch: "linear-gradient(135deg,#f094de 50%,#0f4a50 50%)",
+            thumbStyle: "background:url(/img/from-zero/emblem.webp) 50% 40%/150% auto",
+            color: "#050f11",
+            tagline: "Loud, then quiet, then loud",
+            art: "",
+            photos: [
+                { src: "/img/from-zero/emblem.webp", pos: "50% 42%", credit: FROM_ZERO },
+                { src: "/img/from-zero/paint.webp", pos: "50% 56%", credit: FROM_ZERO },
+            ],
+        },
+        {
+            id: "photo-pit",
+            name: "Photo pit",
+            note: "Black and white prints, marked up in red",
+            swatch: "linear-gradient(135deg,#f6f6f6 50%,#1a1a1a 50%)",
+            thumbStyle: "background:url(/img/photo-pit/villa-park-2.webp) 50% 30%/180% auto",
+            color: "#0a0a0a",
+            tagline: "First three songs, no flash",
+            art: "",
+            photos: [
+                { src: "/img/photo-pit/villa-park-1.webp", pos: "50% 62%", credit: villaPark("DSC2062") },
+                { src: "/img/photo-pit/villa-park-2.webp", pos: "50% 30%", credit: villaPark("DSC2017") },
+                { src: "/img/photo-pit/villa-park-3.webp", pos: "50% 58%", credit: villaPark("DSC1844") },
             ],
         },
     ];

@@ -95,7 +95,7 @@ public class PageTests(TestApp app) : IClassFixture<TestApp>
         var js = await client.GetStringAsync("/sw.js");
         var files = JsonSerializer.Deserialize<List<string>>(Regex.Match(js, @"const SHELL_FILES = (\[.*?\]);").Groups[1].Value)!;
         Assert.Contains(files, f => f.StartsWith("/js/vendor/leaflet/leaflet.js?v="));
-        foreach (var theme in new[] { "80s-rock", "gta-vi", "ice-nine-kills" })
+        foreach (var theme in new[] { "80s-rock", "gta-vi", "ice-nine-kills", "download", "from-zero", "photo-pit" })
             Assert.Contains(files, f => f.StartsWith($"/css/themes/{theme}.css?v="));
         foreach (var file in files) Assert.True((await client.GetAsync(file)).StatusCode == HttpStatusCode.OK, $"{file} isn't there");
     }

@@ -1,0 +1,137 @@
+/* From Zero: Linkin Park's album. Its photographs of orchid paint running through petrol water (img/from-zero/,
+   js/theme.js) are the banner; the pages are that water with the paint gone. Lettering like the band's own, a plain
+   heavy grotesque set tight. The marbled ratings are the only other paint. */
+
+@import url("https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&display=swap");
+
+:root[data-theme="from-zero"] {
+    --bg: #050f11;
+    --bg-2: #12292d;
+    --surface: #0d1d20;
+    --surface-2: #081517;
+    --raised: #1b353a;
+    --ink: #f8f5f9;
+    --ink-2: #cfdadc;
+    --ink-3: #a5b6b9;
+    --line: rgba(214, 240, 244, 0.13);
+    --line-strong: rgba(214, 240, 244, 0.28);
+    --accent: #f094de;
+    --accent-ink: #230a20;
+    --accent-2: #1d6d73;
+    --gold: #ffd583;
+    --gold-ink: #2a1a00;
+    --ok: #8ed8a6;
+    --warn: #ffd583;
+    --danger: #ff8f8f;
+    --tag-festival: #7fe0d4;
+    --poster-bg: #12292d;
+    --overlay: rgba(3, 10, 12, 0.86);
+    --focus: #ffffff;
+    --chart-1: #cf66b9;
+    --chart-2: #317f46;
+    --chart-3: #5577d0;
+    --chart-4: #a98216;
+    --chart-5: #a2487f;
+    --chart-6: #27aeba;
+    --chart-7: #c8503f;
+    --viz-hi: #f8f5f9;
+
+    --font-display: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
+    --display-weight: 700;
+    --display-stretch: 100%;
+    --display-tracking: -0.035em;
+    --cover-fit: 122;
+    --map-hue: 140deg;
+    --map-sepia: 0.6;
+    --map-colour: 1.2;
+
+    --radius: 10px;
+    --radius-sm: 7px;
+    --pick-paint: radial-gradient(60% 40% at 74% 22%, #fff0fb, transparent), radial-gradient(70% 34% at 20% 62%, #a7409a, transparent), radial-gradient(60% 30% at 84% 76%, #7d2f7c, transparent), linear-gradient(160deg, #f6b8ea, #df7dcd 55%, #b657a8);
+}
+
+[data-theme="from-zero"] body::before {
+    background-image: url("../../img/bg/from-zero.webp");
+}
+
+/* ---------- the banner: the paint, clear between the words ---------- */
+
+[data-theme="from-zero"] .hero-art {
+    top: -56px;
+}
+
+[data-theme="from-zero"] .hero-shade {
+    background: linear-gradient(90deg, rgba(5, 15, 17, 0.94), rgba(5, 15, 17, 0.72) 22%, rgba(5, 15, 17, 0.08) 42% 62%, rgba(5, 15, 17, 0.86) 84%), linear-gradient(rgba(5, 15, 17, 0.66), transparent 74px);
+}
+
+[data-theme="from-zero"][data-banner="slim"] .hero-title {
+    font-size: clamp(34px, 3.6vw, 56px);
+}
+
+/* ---------- pieces ---------- */
+
+[data-theme="from-zero"] .rating {
+    color: #260a22;
+}
+
+[data-theme="from-zero"] .rating-gold {
+    color: var(--gold-ink);
+}
+
+[data-theme="from-zero"] .gig-cover.is-type-0 {
+    --paper: #e58bd3;
+    --type: #0b2226;
+}
+
+[data-theme="from-zero"] .gig-cover.is-type-1 {
+    --paper: #d9e6e7;
+    --type: #0d3a40;
+}
+
+[data-theme="from-zero"] .gig-cover.is-type-2 {
+    --paper: #0d3439;
+    --type: #f6b8ea;
+}
+
+/* wide letters: every name a size down */
+[data-theme="from-zero"] .card-title {
+    font-size: 17px;
+    line-height: 1.15;
+}
+
+[data-theme="from-zero"] .bill {
+    font-size: clamp(17px, 1.35vw, 23px);
+}
+
+[data-theme="from-zero"] .stage-title {
+    font-size: clamp(36px, 4.4vw, 74px);
+}
+
+[data-theme="from-zero"] .stage-title.is-long {
+    font-size: clamp(30px, 3.4vw, 56px);
+}
+
+[data-theme="from-zero"] :is(.venue-title, .year-bill-name) {
+    font-size: 20px;
+}
+
+[data-theme="from-zero"] .act-name {
+    font-size: calc(var(--size) * 0.32);
+}
+
+[data-theme="from-zero"] .ticket-bill .modal-title:not(.has-logo) {
+    font-size: calc(var(--art-h) * 0.15);
+}
+
+[data-theme="from-zero"] :is(.rating, .stat dd, .venue-pin span, .gig-date strong) {
+    letter-spacing: -0.04em;
+}
+
+@media (max-width: 640px) {
+    [data-theme="from-zero"] .hero-shade {
+        background: linear-gradient(rgba(5, 15, 17, 0.5), rgba(5, 15, 17, 0.7) 60%);
+    }
+    [data-theme="from-zero"] .card-title {
+        font-size: 16px;
+    }
+}
