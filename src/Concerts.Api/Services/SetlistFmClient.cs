@@ -10,7 +10,8 @@ public record Show(
     string SetlistId, string? Url, string Band, string? MusicBrainzId, DateOnly Date,
     string? VenueId, string? Venue, string? City, string? Country, string? CountryCode, string? Tour, int Songs);
 
-public record ShowPage(List<Show> Shows, int Total, int Page, bool More);
+/// <summary>Similar has the names close to the one asked for, when there's nothing under exactly that one.</summary>
+public record ShowPage(List<Show> Shows, int Total, int Page, bool More, List<string> Similar);
 
 /// <summary>A set: its songs, in order, with the link setlist.fm asks to be credited with.</summary>
 public record SetList(string Url, List<SetListSong> Songs);
@@ -38,9 +39,10 @@ public class SetlistFmClient(HttpClient http, IOptions<LookupOptions> options, I
             + (string.IsNullOrWhiteSpace(city) ? "" : $"&cityName={Uri.EscapeDataString(city.Trim())}")
             + (string.IsNullOrWhiteSpace(country) ? "" : $"&countryCode={Uri.EscapeDataString(country.Trim())}");
         var (shows, total, perPage) = await SearchAsync($"{query}&p={page}", ct);
+        if (musicBrainzId is not null) return new(shows, total, page, page * perPage < total, []);
         // by name, setlist.fm also answers with tribute bands and the like
-        if (musicBrainzId is null) shows = shows.Where(s => Names.Same(s.Band, band)).ToList();
-        return new(shows, total, page, page * perPage < total);
+        var theirs = shows.Where(s => Names.Same(s.Band, band)).ToList();
+        return new(theirs, total, page, page * perPage < total, theirs.Count > 0 ? [] : Names.Longer(band, shows.Select(s => s.Band)));
     }
 
     /// <summary>

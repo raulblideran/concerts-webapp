@@ -25,7 +25,7 @@
         const form = ConcertForm.mount(d.body, row, {
             all: App.getAll(),
             list: App.list,
-            pageLink: row ? Gigs.editUrl(row.id) : "/concerts/new",
+            pageLink: row ? Gigs.editUrl(row.id) : App.list === "upcoming" ? "/concerts/new?upcoming" : "/concerts/new",
             onCancel: () => d.requestClose(),
             async onSaved(saved, isNew) {
                 d.close();

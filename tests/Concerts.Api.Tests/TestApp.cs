@@ -28,6 +28,7 @@ public class TestApp : WebApplicationFactory<Program>
     public FakeWeb Web { get; } = new();
 
     public virtual string SetlistFmKey => "test-key";
+    public virtual string TicketmasterKey => "test-key";
 
     private string ConnectionString => $"Data Source=file:{_dbName}?mode=memory&cache=shared";
 
@@ -41,6 +42,7 @@ public class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("Lookup:Background", "false");
         builder.UseSetting("Lookup:Paced", "false");
         builder.UseSetting("Lookup:SetlistFmKey", SetlistFmKey);
+        builder.UseSetting("Lookup:TicketmasterKey", TicketmasterKey);
         builder.ConfigureTestServices(services => services.ConfigureAll<HttpClientFactoryOptions>(o =>
             o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = Web)));
     }

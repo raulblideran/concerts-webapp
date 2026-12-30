@@ -197,6 +197,33 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
         Assert.Equal("Loud", answer.GetProperty("tour").GetString());
     }
 
+    [Theory]
+    [InlineData("holly", "Hollywood Vampires", true)]
+    [InlineData("vampires holly", "Hollywood Vampires", true)]
+    [InlineData("metalica", "Metallica", true)]
+    [InlineData("guns n ros", "Guns N' Roses", true)]
+    [InlineData("motorh", "Motörhead", true)]
+    [InlineData("black sabath", "Black Sabbath", true)]
+    [InlineData("avatar the last", "Avatar The Last Airbender", true)]
+    [InlineData("avatar the last", "Dirty Shirt", false)]
+    [InlineData("avatar the last", "The Last Dinner Party", false)]
+    [InlineData("tx2", "TX", false)]
+    public void Suggested_bands_look_like_what_was_typed(string typed, string name, bool suits) => Assert.Equal(suits, Names.Suits(typed, name));
+
+    [Fact]
+    public async Task Close_names_are_offered_when_nobody_has_exactly_that_one()
+    {
+        app.Web.Json($"{Setlist}search/setlists?artistName=Cartoon%3A%20The%20Show&p=1",
+            $$"""{"itemsPerPage":20,"page":1,"total":3,"setlist":[{{SetJson("cl1", "Cartoon the Show in Concert")}},{{SetJson("cl2", "Cartoon the Show in Concert")}},{{SetJson("cl3", "Showtime")}}]}""");
+        var page = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/shows?band=Cartoon%3A%20The%20Show");
+        Assert.Empty(page.Items("shows"));
+        Assert.Equal(["Cartoon the Show in Concert"], page.Items("similar").Select(n => n.GetString()));
+
+        app.Web.Json($"{Setlist}search/setlists?artistName=Real%20Band&p=1",
+            $$"""{"itemsPerPage":20,"page":1,"total":2,"setlist":[{{SetJson("cl4", "Real Band")}},{{SetJson("cl5", "Real Band Tribute")}}]}""");
+        Assert.Empty((await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/shows?band=Real%20Band")).Items("similar")); // it's there: no tribute bands
+    }
+
     [Fact]
     public async Task Nothing_found_is_an_empty_page_and_down_is_said_so()
     {
@@ -521,9 +548,98 @@ public class EventLogoTests(EditorApp app) : IClassFixture<EditorApp>
     }
 }
 
+/// <summary>A band's upcoming shows, from Ticketmaster (its answers have this shape in its documentation).</summary>
+public class ComingUpLookupTests(EditorApp app) : IClassFixture<EditorApp>
+{
+    private const string Search = "https://app.ticketmaster.com/discovery/v2/events.json?keyword=";
+
+    private static object Event(string name, string date, string[] bands, string city = "Manchester", string venue = "AO Arena", string status = "onsale", bool tba = false, string? end = null) => new
+    {
+        id = Guid.NewGuid().ToString("N"), name, url = "https://www.ticketmaster.co.uk/event/1",
+        dates = new { start = new { localDate = date, dateTBA = tba, dateTBD = false }, end = end is null ? null : new { localDate = end }, status = new { code = status } },
+        _embedded = new
+        {
+            venues = new[] { new { name = venue, postalCode = "M3 1AR", city = new { name = city }, country = new { name = "Great Britain", countryCode = "GB" }, address = new { line1 = "Hunts Bank" }, location = new { longitude = "-2.24404", latitude = "53.48811" } } },
+            attractions = bands.Select(b => new { name = b }).ToArray(),
+        },
+    };
+
+    private async Task<List<JsonElement>> AskAsync(string band, string rest = "", params object[] events)
+    {
+        app.Web.Json($"{Search}{Uri.EscapeDataString(band)}&", JsonSerializer.Serialize(new { _embedded = new { events }, page = new { totalElements = events.Length } }));
+        return (await app.Editor.GetFromJsonAsync<JsonElement>($"/api/lookup/upcoming?band={Uri.EscapeDataString(band)}{rest}")).Items("shows").ToList();
+    }
+
+    [Fact]
+    public async Task A_show_comes_with_its_address_tour_and_support()
+    {
+        var show = Assert.Single(await AskAsync("Priest Band", "&country=GB", Event("Priest Band: Faithkeepers Tour 2090", "2090-07-21", ["Support Act", "Priest Band"])));
+        Assert.Equal(("2090-07-21", "AO Arena", "Hunts Bank", "Manchester", "M3 1AR", "United Kingdom", "GB", "Faithkeepers Tour"),
+            (show.Str("date"), show.Str("venue"), show.Str("street"), show.Str("city"), show.Str("postcode"), show.Str("country"), show.Str("countryCode"), show.Str("tour")));
+        Assert.Equal(["Priest Band", "Support Act"], show.Items("lineUp").Select(b => b.GetString())); // the night is named after the headliner
+        Assert.Contains(app.Web.Asked, u => u.StartsWith($"{Search}Priest%20Band&countryCode=GB&classificationName=music", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task One_night_is_listed_once_and_what_isnt_on_is_left_out()
+    {
+        var shows = await AskAsync("Night Band", "",
+            Event("Night Band - VIP Package", "2090-07-21", ["Night Band", "Support Act", "Third Act"]), Event("Night Band", "2090-07-21", ["Night Band", "Support Act"]),
+            Event("Night Band", "2090-07-20", ["Night Band"], "Leeds"), Event("Night Band", "2090-07-23", ["Night Band"], "Cardiff", status: "cancelled"),
+            Event("Night Band", "2090-07-24", ["Night Band"], "Glasgow", tba: true), Event("Night Band", "2020-07-24", ["Night Band"], "London"),
+            Event("The Night Band Tribute", "2090-07-25", ["Night Band Tribute"], "Hull"));
+        Assert.Equal(["2090-07-20", "2090-07-21"], shows.Select(s => s.Str("date")));
+        Assert.Equal(["Night Band", "Support Act"], shows[1].Items("lineUp").Select(b => b.GetString()));
+        Assert.Equal("2090-07-20", Assert.Single(await AskAsync("Night Band", "&city=leeds")).Str("date")); // from the answer it kept
+        Assert.Empty(await AskAsync("Night Band", "&year=2091"));
+    }
+
+    [Fact]
+    public async Task A_close_name_is_offered()
+    {
+        Assert.Empty(await AskAsync("Film Music", "", Event("Film Music Live", "2090-07-21", ["Film Music Live"])));
+        var answer = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/upcoming?band=Film%20Music");
+        Assert.Equal(["Film Music Live"], answer.Items("similar").Select(n => n.GetString()));
+    }
+
+    [Fact]
+    public async Task A_festival_is_one_and_the_opener_isnt_the_headliner()
+    {
+        var shows = await AskAsync("Small Band", "",
+            Event("Loud Festival 2090", "2090-06-10", ["Loud Festival", "Big Band", "Small Band"], "Derby", end: "2090-06-12"), Event("Big Band + Small Band", "2090-06-20", ["Big Band", "Small Band"]));
+        Assert.Equal(("Loud Festival", "2090-06-12", null), (shows[0].Str("festival"), shows[0].Str("endDate"), shows[0].Str("tour")));
+        Assert.Equal(["Big Band", "Small Band"], shows[0].Items("lineUp").Select(b => b.GetString()));
+        Assert.Equal((null, "Big Band"), (shows[1].Str("festival"), shows[1].Items("lineUp").First().GetString()));
+    }
+
+    [Theory]
+    [InlineData("Judas Priest: Faithkeepers Tour 2027", "Faithkeepers Tour")]
+    [InlineData("Judas Priest Faithkeepers Tour", "Faithkeepers Tour")]
+    [InlineData("Judas Priest - Faithkeepers World Tour 2027/28 + Special Guests", "Faithkeepers World Tour")]
+    [InlineData("Guns N’ Roses | Not In This Lifetime Tour (Rescheduled)", "Not In This Lifetime Tour")]
+    [InlineData("Judas Priest - UK Tour 2027", null)]
+    [InlineData("Judas Priest - World Tour", null)]
+    [InlineData("Judas Priest", null)]
+    public void The_tour_is_read_out_of_the_name(string name, string? tour) =>
+        Assert.Equal(tour, TicketmasterClient.TourIn(name, ["Judas Priest", "Guns N' Roses"]));
+
+    [Fact]
+    public async Task Nothing_on_sale_is_an_empty_list_and_down_doesnt_give_the_key_away()
+    {
+        app.Web.Json($"{Search}Quiet%20Band&", """{"page":{"size":200,"totalElements":0,"totalPages":0,"number":0}}""");
+        Assert.Empty((await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/upcoming?band=Quiet%20Band")).Items("shows"));
+        app.Web.Status($"{Search}Down%20Band&", HttpStatusCode.Unauthorized);
+        var down = await app.Editor.GetAsync("/api/lookup/upcoming?band=Down%20Band");
+        Assert.Equal(HttpStatusCode.BadGateway, down.StatusCode);
+        Assert.DoesNotContain("test-key", await down.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync("/api/lookup/upcoming?band=x")).StatusCode);
+    }
+}
+
 public class NoKeyApp : EditorApp
 {
     public override string SetlistFmKey => "";
+    public override string TicketmasterKey => "";
 }
 
 public class NoSetlistKeyTests(NoKeyApp app) : IClassFixture<NoKeyApp>
@@ -533,7 +649,9 @@ public class NoSetlistKeyTests(NoKeyApp app) : IClassFixture<NoKeyApp>
     {
         Assert.False((await app.CreateClient().GetFromJsonAsync<JsonElement>("/api/lookup/status")).GetProperty("setlistFm").GetBoolean());
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await app.Editor.GetAsync("/api/lookup/shows?band=x&year=2025")).StatusCode);
-        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("setlist.fm"));
+        Assert.False((await app.CreateClient().GetFromJsonAsync<JsonElement>("/api/lookup/status")).GetProperty("ticketmaster").GetBoolean());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await app.Editor.GetAsync("/api/lookup/upcoming?band=x")).StatusCode);
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("setlist.fm") || u.Contains("ticketmaster"));
     }
 }
 

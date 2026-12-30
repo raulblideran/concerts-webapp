@@ -67,6 +67,7 @@
         mounted = true;
         form = ConcertForm.mount(root, row, {
             all: rows,
+            list: new URLSearchParams(location.search).has("upcoming") ? "upcoming" : "seen",
             async onCancel() {
                 if (form.isDirty() && !(await Auth.confirmDiscard())) return;
                 form.markClean(); // asked already: not again on the way out

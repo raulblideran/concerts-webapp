@@ -130,6 +130,7 @@ builder.Services.AddHttpClient<SetlistFmClient>((sp, c) =>
     var key = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<LookupOptions>>().Value.SetlistFmKey;
     if (!string.IsNullOrWhiteSpace(key)) c.DefaultRequestHeaders.Add("x-api-key", key.Trim());
 });
+builder.Services.AddHttpClient<TicketmasterClient>(c => Site(c, "https://app.ticketmaster.com/"));
 
 // Band pictures, from the known picture servers only (PictureClient). No redirects: they could lead elsewhere.
 builder.Services.AddHttpClient<PictureClient>(c => Site(c)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler

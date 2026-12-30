@@ -10,15 +10,16 @@ public static class LookupEndpoints
 {
     public static void MapLookupEndpoints(this IEndpointRouteBuilder app)
     {
-        // whether there's a setlist.fm key, so the pages know what to offer
-        app.MapGet("/api/lookup/status", (SetlistFmClient setlists) => Results.Ok(new { setlistFm = setlists.Enabled }));
+        // which keys there are, so the pages know what to offer
+        app.MapGet("/api/lookup/status", (SetlistFmClient setlists, TicketmasterClient tickets) =>
+            Results.Ok(new { setlistFm = setlists.Enabled, ticketmaster = tickets.Enabled }));
 
         var lookup = app.MapGroup("/api/lookup").RequireAuthorization(Policies.Editor).RequireRateLimiting("lookup");
 
         // Names as you type. The bands the site already has are the page's own job.
         lookup.MapGet("/bands", async (string? q, DeezerClient deezer, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q) || q.Length > 100 ? Results.Ok(Array.Empty<object>())
-            : await Answer(async () => (await deezer.SearchAsync(q.Trim(), ct)).Select(a => new { a.Name, a.ThumbUrl, a.Fans })));
+            : await Answer(async () => (await deezer.SearchAsync(q.Trim(), ct)).Where(a => Names.Suits(q, a.Name)).Select(a => new { a.Name, a.ThumbUrl, a.Fans })));
 
         lookup.MapGet("/venues", async (string? q, VenueLookup venues, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q) || q.Length > 200 ? Results.Ok(Array.Empty<object>())
@@ -31,6 +32,18 @@ public static class LookupEndpoints
             if (!setlists.Enabled) return NoKey();
             var mbid = await MusicBrainzIdAsync(db, band, ct);
             return await Answer(() => setlists.ShowsAsync(band.Trim(), mbid, year, city, country, Math.Clamp(page ?? 1, 1, 100), ct));
+        });
+
+        // The shows a band has coming up, the next one first ("Who are you going to see?")
+        lookup.MapGet("/upcoming", async (string? band, int? year, string? city, string? country, TicketmasterClient tickets, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(band) || band.Length > 200 || year is < 1950 or > 2200) return Results.Problem("Which band, and which year?", statusCode: 400);
+            if (!tickets.Enabled) return Results.Problem("There's no Ticketmaster key yet (TicketmasterKey).", statusCode: 503);
+            return await Answer(async () =>
+            {
+                var (shows, similar) = await tickets.ComingUpAsync(band.Trim(), country, year, city, UkTime.Today(), ct);
+                return new { shows, similar, more = false };
+            });
         });
 
         // The tour the shows around a night were on, when setlist.fm doesn't name that night's

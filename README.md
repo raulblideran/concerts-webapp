@@ -23,7 +23,8 @@ container starts, so after a change run `./dev.sh down` and `./dev.sh`.
 
 | Variable | |
 |---|---|
-| `Lookup__SetlistFmKey` | your free key from [setlist.fm](https://www.setlist.fm/settings/api). Without it, "Find the show" and set lists are hidden and everything else works |
+| `Lookup__SetlistFmKey` | your free key from [setlist.fm](https://www.setlist.fm/settings/api). Without it, a band's past shows and set lists are hidden and everything else works |
+| `Lookup__TicketmasterKey` | your free key (the "Consumer Key") from [Ticketmaster](https://developer.ticketmaster.com). Without it, the Upcoming form doesn't list a band's shows |
 | `Auth__RequireMfa` | `true` (default): nobody can change anything until they've set up two-factor |
 
 ## dev.sh
@@ -55,7 +56,8 @@ of these sites goes away, nothing you've saved does.
 | [Deezer](https://developers.deezer.com) | band names as you type, and a photo when Apple Music's is missing or only a logo | none |
 | [OpenStreetMap](https://nominatim.org) | a venue's address, coordinates and website; the map | none |
 | [Wikidata](https://www.wikidata.org) | a venue's capacity, where it has one | none |
-| [setlist.fm](https://www.setlist.fm) | "Find the show": date, venue, tour and who else played; set lists | free |
+| [setlist.fm](https://www.setlist.fm) | a band's past shows: date, venue, tour and who else played; set lists | free |
+| [Ticketmaster](https://developer.ticketmaster.com) | a band's upcoming shows: date, venue and its address, tour and support | free |
 
 Pictures are copied into the database, shrunk to the size the site shows. **Choose pictures** on a band's page offers
 every photo, wide picture and logo found, or takes your own file or link; what you choose is never replaced by a
@@ -182,7 +184,7 @@ From this repo (the server address is in `deploy/secrets/host`):
 
 Secrets live in `deploy/secrets/` (git-ignored; see the `*.example` files):
 - `host`: the server, e.g. `raul@203.0.113.10`
-- `app.env`: setlist.fm key
+- `app.env`: setlist.fm and Ticketmaster keys
 - `ghcr.env`: a **classic** GitHub token with only `read:packages`; the movies site's works. Without it, auto-update is
   off and you deploy with `push-image`.
 - `cloudflared.env`: tunnel token. Until there's one, the site runs but can't be reached from outside.

@@ -151,14 +151,16 @@
     // "Ana", "Ana and Mihai", "Ana, Mihai and Dan"
     const listText = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-    // whether set lists can be asked for (js/concert-popup.js, js/concert-form.js), asked once
+    // whether set lists (js/concert-popup.js, js/concert-form.js) and upcoming shows can be asked for, asked once
     let status = null;
-    const setlistsOn = () => (status ??= fetch("/api/lookup/status").then((r) => (r.ok ? r.json() : null)).then((s) => !!s?.setlistFm).catch(() => false));
+    const keys = () => (status ??= fetch("/api/lookup/status").then((r) => (r.ok ? r.json() : null)).catch(() => null));
+    const setlistsOn = async () => !!(await keys())?.setlistFm;
+    const comingUpOn = async () => !!(await keys())?.ticketmaster;
 
     window.Gigs = {
         LISTS, normalise, loadAll, isFestival, headliners, openers, bill, titled, lead, today, isoOf, longDate, shortDate, weekday,
         whenText, whenShort, sortDate, countdown, countdownText, daysUntil, placeText, address, mapUrl,
-        cover, bandCover, logo, logoIsDark, initials, ratingHtml, price, listText, setlistsOn,
+        cover, bandCover, logo, logoIsDark, initials, ratingHtml, price, listText, setlistsOn, comingUpOn,
         editUrl: (id) => `/concerts/${id}/edit`,
         bandUrl: (id) => `/bands/${id}`,
         // where a concert opens: its page, with its popup open

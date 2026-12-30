@@ -1340,6 +1340,15 @@
     white-space: nowrap;
 }
 
+.ask .ask-similar {
+    margin: 4px 0 18px -10px;
+    overflow: visible;
+}
+
+.ask-foot:has([data-by-hand]:empty) {
+    display: none;
+}
+
 .ask-foot {
     margin: 0;
     padding-top: 22px;
