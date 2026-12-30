@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- BuildVersion is shown in the page footer (build date and time, yyMMdd.HHmm; stamped in UTC, shown in UK time).
+         BuildStamp is unique per build and versions the script URLs so browsers/Cloudflare fetch new ones after a deploy. -->
+    <AssemblyMetadata Include="BuildVersion" Value="$([System.DateTime]::UtcNow.ToString(yyMMdd.HHmm))" />
+    <AssemblyMetadata Include="BuildStamp" Value="$([System.DateTime]::UtcNow.ToString(yyMMddHHmmss))" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CsvHelper" Version="33.1.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Remove="Import/seed.json" />
+    <EmbeddedResource Include="Import/seed.json" LogicalName="seed.json" />
+  </ItemGroup>
+
+</Project>

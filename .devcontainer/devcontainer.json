@@ -1,0 +1,14 @@
+{
+  "name": "concerts-webapp",
+  "build": { "dockerfile": "../Containerfile", "context": "..", "target": "dev" },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/src,type=bind,z",
+  "workspaceFolder": "/src",
+  "runArgs": ["--userns=keep-id", "--env-file", "${localWorkspaceFolder}/.env.dev"],
+  "mounts": [
+    "source=concerts-nuget,target=/home/dev/.nuget,type=volume",
+    "source=concerts-data,target=/data,type=volume"
+  ],
+  "containerEnv": { "ConnectionStrings__Concerts": "Data Source=/data/concerts.db", "DataProtection__KeysPath": "/data/keys" },
+  "forwardPorts": [5090],
+  "customizations": { "vscode": { "extensions": ["ms-dotnettools.csdevkit"] } }
+}

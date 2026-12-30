@@ -1,0 +1,116 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+
+namespace Concerts.Api.Services;
+
+/// <summary>A show on setlist.fm: what the form is filled in with.</summary>
+public record Show(
+    string SetlistId, string? Url, string Band, string? MusicBrainzId, DateOnly Date,
+    string? VenueId, string? Venue, string? City, string? Country, string? CountryCode, string? Tour, int Songs);
+
+public record ShowPage(List<Show> Shows, int Total, int Page, bool More);
+
+/// <summary>A set: its songs, in order, with the link setlist.fm asks to be credited with.</summary>
+public record SetList(string Url, List<SetListSong> Songs);
+
+/// <summary>Part is the name of its section ("Acoustic Set", "Encore"), null for the main set.</summary>
+public record SetListSong(string Name, string? Part, string? CoverOf, string? With, string? Info, bool Tape);
+
+/// <summary>
+/// setlist.fm, with your own key: finds a band's shows (date, venue, tour), who else played that night, and set
+/// lists. The songs are only ever kept in memory, for a day; the database has the link to them (Act.SetlistFmId).
+/// </summary>
+public class SetlistFmClient(HttpClient http, IOptions<LookupOptions> options, IMemoryCache cache)
+{
+    private const string Site = "setlist.fm";
+    private static readonly Pace Turn = new(TimeSpan.FromMilliseconds(600)); // it allows two a second
+    private static readonly TimeSpan Day = TimeSpan.FromDays(1), Hour = TimeSpan.FromHours(1);
+
+    public bool Enabled => !string.IsNullOrWhiteSpace(options.Value.SetlistFmKey);
+
+    /// <summary>A band's shows in a year, latest first, 20 to a page.</summary>
+    public async Task<ShowPage> ShowsAsync(string band, string? musicBrainzId, int year, string? city, int page, CancellationToken ct = default)
+    {
+        var who = musicBrainzId is null ? $"artistName={Uri.EscapeDataString(band)}" : $"artistMbid={Uri.EscapeDataString(musicBrainzId)}";
+        var where = string.IsNullOrWhiteSpace(city) ? "" : $"&cityName={Uri.EscapeDataString(city.Trim())}";
+        var (shows, total, perPage) = await SearchAsync($"{who}&year={year}{where}&p={page}", ct);
+        // by name, setlist.fm also answers with tribute bands and the like
+        if (musicBrainzId is null) shows = shows.Where(s => Names.Same(s.Band, band)).ToList();
+        return new(shows, total, page, page * perPage < total);
+    }
+
+    /// <summary>Everyone with a set at that venue on that day.</summary>
+    public async Task<List<Show>> SameNightAsync(string venueId, DateOnly date, CancellationToken ct = default) =>
+        (await SearchAsync($"venueId={Uri.EscapeDataString(venueId)}&date={date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)}", ct)).Shows;
+
+    /// <summary>A set list by its id.</summary>
+    public async Task<SetList?> SetAsync(string id, CancellationToken ct = default)
+    {
+        using var doc = await GetAsync($"rest/1.0/setlist/{Uri.EscapeDataString(id)}", Day, ct);
+        return doc is null ? null : ParseSet(doc.RootElement);
+    }
+
+    /// <summary>A band's set list on a day, for acts saved without its id.</summary>
+    public async Task<SetList?> SetOnAsync(string band, string? musicBrainzId, DateOnly date, CancellationToken ct = default)
+    {
+        var who = musicBrainzId is null ? $"artistName={Uri.EscapeDataString(band)}" : $"artistMbid={Uri.EscapeDataString(musicBrainzId)}";
+        using var doc = await GetAsync($"rest/1.0/search/setlists?{who}&date={date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)}", Day, ct);
+        if (doc is null) return null;
+        var match = doc.RootElement.List("setlist").FirstOrDefault(s => (s.Get("artist") ?? default).Text("name") is { } n && Names.Same(n, band));
+        return match.ValueKind == JsonValueKind.Undefined ? null : ParseSet(match);
+    }
+
+    private async Task<(List<Show> Shows, int Total, int PerPage)> SearchAsync(string query, CancellationToken ct)
+    {
+        using var doc = await GetAsync($"rest/1.0/search/setlists?{query}", Hour, ct);
+        if (doc is null) return ([], 0, 20);
+        static int Number(JsonElement e, string name, int otherwise) => int.TryParse(e.Text(name), out var n) ? n : otherwise;
+        return (doc.RootElement.List("setlist").Select(ParseShow).OfType<Show>().ToList(),
+            Number(doc.RootElement, "total", 0), Math.Max(1, Number(doc.RootElement, "itemsPerPage", 20)));
+    }
+
+    /// <summary>setlist.fm answers 404 for "nothing found", which is remembered too, but not for as long.</summary>
+    private async Task<JsonDocument?> GetAsync(string path, TimeSpan keep, CancellationToken ct)
+    {
+        if (!Enabled) throw new LookupUnavailableException(Site, "no key");
+        var key = $"setlistfm:{path}";
+        if (cache.TryGetValue(key, out string? json)) return json is null ? null : JsonDocument.Parse(json);
+        var doc = await Turn.RunAsync(() => http.GetJsonAsync(Site, path, ct), options.Value.Paced, ct);
+        cache.Set(key, doc?.RootElement.GetRawText(), doc is null ? Hour : keep);
+        return doc;
+    }
+
+    private static Show? ParseShow(JsonElement s)
+    {
+        if (s.Text("id") is not { } id || (s.Get("artist") ?? default).Text("name") is not { } band
+            || !DateOnly.TryParseExact(s.Text("eventDate"), "dd-MM-yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return null;
+        var venue = s.Get("venue") ?? default;
+        var city = venue.Get("city") ?? default;
+        var country = city.Get("country") ?? default;
+        return new(id, s.Text("url"), band, (s.Get("artist") ?? default).Text("mbid"), date,
+            venue.Text("id"), venue.Text("name"), city.Text("name"), country.Text("name"), country.Text("code"),
+            (s.Get("tour") ?? default).Text("name"), Sets(s).Sum(x => x.List("song").Count()));
+    }
+
+    // the documentation has the sets straight on the set list, the examples inside "sets"
+    private static IEnumerable<JsonElement> Sets(JsonElement s) =>
+        s.Get("sets") is { ValueKind: JsonValueKind.Object } sets ? sets.List("set") : s.List("set");
+
+    private static SetList? ParseSet(JsonElement s)
+    {
+        if (s.Text("url") is not { } url || !url.StartsWith("https://www.setlist.fm/", StringComparison.Ordinal)) return null;
+        var songs = new List<SetListSong>();
+        foreach (var set in Sets(s))
+        {
+            var encore = set.Text("encore");
+            var part = set.Text("name") ?? (encore is null ? null : encore == "1" ? "Encore" : $"Encore {encore}");
+            foreach (var song in set.List("song"))
+                if (song.Text("name") is { } name)
+                    songs.Add(new(name, part?.TrimEnd(':'), (song.Get("cover") ?? default).Text("name"), (song.Get("with") ?? default).Text("name"),
+                        song.Text("info"), song.Get("tape") is { ValueKind: JsonValueKind.True }));
+        }
+        return new(url, songs);
+    }
+}
