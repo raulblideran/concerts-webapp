@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-asset-version="{{stamp}}">
+    <head>
+        <!-- include head -->
+        <title>Bands | Concerts</title>
+        <!-- include view bands -->
+    </head>
+    <body>
+        <!-- include topbar /bands -->
+
+        <header class="hero">
+            <div class="hero-art" aria-hidden="true"></div>
+            <div class="marquee">
+                <div class="marquee-board">
+                    <p class="hero-tagline" id="heroTagline"></p>
+                    <h1 class="hero-title">Bands</h1>
+                    <dl class="hero-stats" id="stats"><div class="stat stat-placeholder"><dt>&nbsp;</dt><dd>–</dd></div></dl>
+                </div>
+            </div>
+        </header>
+
+        <main class="page">
+            <div class="toolbar" id="toolbar">
+                <div class="toolbar-row">
+                    <!-- include search bands -->
+                    <select class="input sort-select" name="sort" aria-label="Sort by">
+                        <option value="seen">Most seen</option>
+                        <option value="last">Seen last</option>
+                        <option value="rating">Highest rated</option>
+                        <option value="name">A to Z</option>
+                    </select>
+                    <div id="viewToggle"></div>
+                    <div id="adminControls"></div>
+                </div>
+            </div>
+
+            <div class="grid" id="cardsGrid"></div>
+        </main>
+
+        <!-- include footer -->
+        <!-- include scripts -->
+        <script src="/js/filters.js"></script>
+        <script src="/js/stage.js"></script>
+        <script src="/js/views.js"></script>
+        <script src="/js/bands.js"></script>
+    </body>
+</html>

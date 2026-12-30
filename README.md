@@ -1,0 +1,144 @@
+# concerts-webapp
+
+The bands, concerts and festivals I've seen live, for **concerts.raulblideran.uk**. It's built like `movies-webapp`.
+
+- **API:** ASP.NET Core 10 Minimal APIs, EF Core and SQLite.
+- **Auth:** ASP.NET Core Identity with users, roles and TOTP two-factor.
+- **Front end:** plain HTML, JS and CSS in `src/Concerts.Api/wwwroot`, with no build step.
+
+The only thing your machine needs is **podman**. The .NET SDK lives in the dev container.
+
+## Quick start
+
+```bash
+./dev.sh                                # build the image (first time), start the site → http://localhost:5090
+./dev.sh create-user raul --role Admin  # create your account (asks for a password, 12+ characters)
+./dev.sh seed                           # add the first two concerts
+```
+
+Then use **Sign in** in the top bar. The first time, you set up an authenticator app and get ten recovery codes to save.
+
+Settings live in `.env.dev`, which is git-ignored and made from `.env.dev.example` on the first run. It's read when the
+container starts, so after a change run `./dev.sh down` and `./dev.sh`.
+
+| Variable | |
+|---|---|
+| `Lookup__SetlistFmKey` | your free key from [setlist.fm](https://www.setlist.fm/settings/api). Without it, "Find the show" and set lists are hidden and everything else works |
+| `Auth__RequireMfa` | `true` (default): nobody can change anything until they've set up two-factor |
+
+## dev.sh
+
+| Command | |
+|---|---|
+| `./dev.sh` / `up` | `dotnet watch` in the pod `concerts-dev`; picks up changes to C#, HTML, CSS and JS |
+| `./dev.sh test` | run the tests |
+| `./dev.sh ef migrations add <Name>` | add a migration (applied when the app starts) |
+| `./dev.sh seed` | add the concerts in `Import/seed.json`. Running it again only adds what's missing |
+| `./dev.sh create-user <name> [--role Admin\|Editor]` | create a user |
+| `./dev.sh lookup-bands [--all]` | look up the bands that haven't been yet, or all of them again for newer pictures |
+| `./dev.sh shell` / `./dev.sh dotnet …` | a shell, or any dotnet command, in the container |
+| `./dev.sh rebuild` / `down` / `nuke` | rebuild the image; remove the pod; remove the pod **and** the database |
+
+`concerts-data` is mounted at `/data` and holds `concerts.db` and the key ring for cookies and two-factor. To look
+inside: `./dev.sh shell`, then `sqlite3 /data/concerts.db`.
+
+## What's kept, and where it comes from
+
+Everything you save is in our own database: concerts, acts, bands, tours, festivals, venues, prices and pictures. If one
+of these sites goes away, nothing you've saved does.
+
+| Source | Gives | Key |
+|---|---|---|
+| [TheAudioDB](https://www.theaudiodb.com) | a band's genre, country, year formed and bio; a logo or picture when the ones below have none | none (their public one) |
+| [Apple Music](https://music.apple.com) | a band's current photo, wide picture and logo, read from its public page | none |
+| [Wikimedia Commons](https://commons.wikimedia.org) and [Wikidata](https://www.wikidata.org) | live photos, first the ones taken on a night you were there; drawn logos; and which band is which when two share a name | none |
+| [Deezer](https://developers.deezer.com) | band names as you type, and a photo when Apple Music's is missing or only a logo | none |
+| [OpenStreetMap](https://nominatim.org) | a venue's address, coordinates and website; the map | none |
+| [Wikidata](https://www.wikidata.org) | a venue's capacity, where it has one | none |
+| [setlist.fm](https://www.setlist.fm) | "Find the show": date, venue, tour and who else played; set lists | free |
+
+Pictures are copied into the database, shrunk to the size the site shows. **Choose pictures** on a band's page offers
+every photo, wide picture and logo found, or takes your own file or link; what you choose is never replaced by a
+lookup. Photos from Commons are credited to their photographer at the foot of the band's page, as their licences ask.
+
+- A new band is looked up shortly after you save the concert. Pictures you chose yourself are never replaced.
+- Set lists are fetched when you open a concert, credited to setlist.fm and kept in memory only, never in the database.
+- Requests say they come from `concerts-webapp/1.0` and carry nothing about you.
+- OpenStreetMap allows one search a second and none while you type, so the venue search runs on Enter or its button.
+
+A concert is **upcoming** while its last day is today or later (UK time). The day after, it moves to Concerts by itself.
+
+## Users and security
+
+The same as `movies-webapp`.
+
+- **Anyone can read the whole site without signing in**, including ticket prices, notes and who you went with. Link
+  previews in chat apps leave those three out.
+- **Roles.** An **Admin** manages concerts and users, an **Editor** only concerts. Changing anything needs two-factor.
+- **No sign-up.** Admins add people from **Users** in the top bar, or with `create-user`.
+- **Passwords** have at least 12 characters. Five wrong ones lock the account for 15 minutes, and signing in is limited
+  to 10 tries a minute from one address.
+- **Two-factor** uses an authenticator app, with ten one-time recovery codes. "Don't ask again on this device" lasts 30 days.
+- **Cookies** are HttpOnly, `SameSite=Strict` and, outside development, Secure. Sessions are checked again every minute, so a
+  lock or a reset applies almost at once.
+- **Links to pictures** you paste are only fetched from the public internet, never from the server's own network.
+
+## API
+
+| | Who |
+|---|---|
+| `GET /api/concerts`, `/api/concerts/{id}`, `/api/concerts/{id}/poster` | anyone |
+| `POST /api/concerts`, `PUT`/`DELETE /api/concerts/{id}` and its `/poster` | Editor |
+| `GET /api/bands`, `/api/bands/{id}`, `/api/bands/{id}/image/{photo\|logo\|art}` | anyone |
+| `PUT /api/bands/{id}`, `POST …/lookup`, `GET …/pictures`, `PUT`/`DELETE …/image/{kind}`, `POST …/image/{kind}/choose` | Editor |
+| `GET /api/venues` | anyone |
+| `PUT /api/venues/{id}` | Editor |
+| `GET /api/lookup/bands`, `/venues`, `/shows`, `/same-night` | Editor, 120 a minute |
+| `GET /api/acts/{id}/setlist` | anyone |
+| `GET /api/export.csv` | Editor |
+| `/api/auth/*`, `/api/account/*` | signing in, and your own account |
+| `/api/users/*` | Admin |
+
+Saving a concert sends its whole line-up in order. An act with an `id` is changed, one without is added, and one left out is
+removed. A band, tour, festival or venue is found by its id elsewhere or by name, and made if it's new, so a band you've
+seen five times is one band.
+
+## Layout
+
+```
+Containerfile, dev.sh           dev environment
+src/Concerts.Api/
+  Program.cs                    set-up, Identity, policies, rate limits, pages
+  LinkPreview.cs                the og: tags chat apps read
+  Cli.cs                        create-user, seed and lookup-bands
+  Data/                         Concert and its acts, bands, tours, festivals, venues, pictures, migrations
+  Endpoints/                    concerts, bands and venues, lookups, auth, users
+  Services/                     saving a concert, the clients for the sites above
+  Import/                       seed.json, the CSV export
+  wwwroot/
+    partials/                   what the pages share: <!-- include topbar /bands -->
+    index.html, upcoming.html   Concerts and Upcoming, both run by js/app.js
+    bands, band, venues, stats  one script each, with the page's name
+    js/gigs.js                  how a concert is shown: titles, dates, covers, posters
+    js/concert-form.js          the add and edit form, in a popup or on its own page (edit.html)
+    js/concert-popup.js         the concert, as a concert ticket; js/ticket-image.js draws it as a picture to share
+    js/stage.js, js/views.js    the views; js/filters.js the filters; js/charts.js the charts
+    js/auth.js                  signing in, two-factor, account and users
+    js/theme.js, css/themes/    the themes
+    sw.js, js/pwa.js            the installed app and its offline copy
+tests/Concerts.Api.Tests/       the real app on an in-memory database, with a pretend internet
+```
+
+## Themes
+
+**Front row** is the default, in `css/site.css`. **80s Rock**, **Ice Nine Kills** and **GTA VI** are each one file in
+`css/themes/`, an entry in `js/theme.js` for the banner, and a background in `img/bg/` (GTA VI's is with its pictures).
+A theme mostly sets the colours and lettering at the top of `site.css`. Its seven chart colours are checked for
+colour-blind readers.
+
+## Offline
+
+Installed as an app, the site keeps a copy of itself on the device: every page but the forms, all concerts, bands and
+venues, and their pictures. It saves when opened, at most once an hour or after an edit, and with **Update now** in the
+account menu. Changes, signing in, set lists and the map's streets need a connection. A browser tab only keeps what
+it has opened.

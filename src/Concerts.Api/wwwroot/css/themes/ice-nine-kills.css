@@ -1,0 +1,199 @@
+/* Ice Nine Kills: The Silver Scream. The band in their slasher make-up (img/ice-nine-kills/, js/theme.js) looking out
+   of the dark behind the banner, everything else black, blood red and bone. Names are set in Fell's rough old types,
+   the nearest thing to their logo that stays readable. */
+
+@import url("https://fonts.googleapis.com/css2?family=IM+Fell+Double+Pica+SC&display=swap");
+
+:root[data-theme="ice-nine-kills"] {
+    --bg: #090505;
+    --bg-2: #241210;
+    --surface: #1a0f0d;
+    --surface-2: #110908;
+    --raised: #33191a;
+    --ink: #f3ead4;
+    --ink-2: #d6c9b1;
+    --ink-3: #b5a78f;
+    --line: rgba(243, 226, 190, 0.13);
+    --line-strong: rgba(243, 226, 190, 0.28);
+    --accent: #ee4540;
+    --accent-ink: #fff6e4;
+    --accent-2: #9c1118;
+    --gold: #e3bb55;
+    --gold-ink: #241600;
+    --ok: #9cc48a;
+    --warn: #e3bb55;
+    --danger: #ff8d85;
+    --tag-festival: #e3bb55;
+    --poster-bg: #241210;
+    --overlay: rgba(5, 2, 2, 0.88);
+    --focus: #f3ead4;
+    --chart-1: #c8403c;
+    --chart-2: #4478b8;
+    --chart-3: #868d1b;
+    --chart-4: #8459bb;
+    --chart-5: #a98216;
+    --chart-6: #06a9b7;
+    --chart-7: #219438;
+    --viz-main: #d2433f;
+    --viz-seq: #d2433f;
+    --viz-hi: #f3ead4;
+
+    --font-display: "IM Fell Double Pica SC", "Times New Roman", serif;
+    --display-weight: 400;
+    --display-stretch: 100%;
+    --display-tracking: -0.01em;
+    --cover-fit: 158;
+    --map-hue: 325deg;
+    --map-sepia: 0.7;
+    --map-colour: 1.9;
+
+    --radius: 2px;
+    --radius-sm: 2px;
+}
+
+[data-theme="ice-nine-kills"] body::before {
+    background-image: url("../../img/bg/ice-nine-kills.webp");
+}
+
+/* red on red-black needs the deeper red and the bone on it */
+[data-theme="ice-nine-kills"] :is(.btn-primary, .topbar-nav a[aria-current="page"], .stage-jump button[aria-current], .chip[aria-pressed="true"], .segmented button[aria-pressed="true"], .kind-pick input:checked + span) {
+    border-color: #a8141b;
+    background: #a8141b;
+    color: #fff6e4;
+}
+
+[data-theme="ice-nine-kills"] .btn-primary:hover {
+    background: #c51d24;
+}
+
+/* ---------- the banner: the band coming out of the dark, beside their logo ---------- */
+
+[data-theme="ice-nine-kills"] .hero-art {
+    top: -56px;
+}
+
+[data-theme="ice-nine-kills"] .hero-photo {
+    inset: 0 0 0 auto;
+    width: min(68%, 1300px);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 34% 62%, transparent 96%), linear-gradient(#000 48%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 34% 62%, transparent 96%), linear-gradient(#000 48%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+}
+
+[data-theme="ice-nine-kills"] .hero-shade {
+    background: linear-gradient(180deg, rgba(9, 5, 5, 0.72), rgba(9, 5, 5, 0.1) 70px);
+}
+
+[data-theme="ice-nine-kills"] .ink-logo {
+    position: absolute;
+    left: max(24px, calc(50% - 816px));
+    top: 84px;
+    width: min(420px, 40vw);
+}
+
+[data-theme="ice-nine-kills"] .hero-title {
+    font-weight: 400;
+}
+
+[data-theme="ice-nine-kills"] :is(.stat dd, .rating, .venue-pin span, .gig-date strong, .countdown strong, .person-figures dd) {
+    font-family: var(--font-body);
+    font-stretch: 74%;
+    font-weight: 800;
+}
+
+/* and the figures get the dark at the end */
+[data-theme="ice-nine-kills"][data-banner="slim"] .hero-photo {
+    right: max(16%, calc(50% - 460px));
+    width: min(52%, 900px);
+}
+
+/* the banner is short: the logo stands between the page's name and the picture */
+[data-theme="ice-nine-kills"][data-banner="slim"] .ink-logo {
+    left: calc(max(24px, 50% - 816px) + clamp(240px, 17vw, 300px));
+    top: 88px;
+    width: clamp(180px, 14vw, 240px);
+}
+
+[data-theme="ice-nine-kills"][data-banner="slim"] .hero-title {
+    font-size: clamp(40px, 4.2vw, 66px);
+}
+
+/* ---------- pieces ---------- */
+
+[data-theme="ice-nine-kills"] .rating {
+    color: #fff6e4;
+}
+
+[data-theme="ice-nine-kills"] .rating::before {
+    background: linear-gradient(170deg, #cf2a2c, #8d0f16 70%);
+}
+
+[data-theme="ice-nine-kills"] .rating-gold {
+    color: var(--gold-ink);
+}
+
+[data-theme="ice-nine-kills"] .rating-gold::before {
+    background: linear-gradient(170deg, #f6e0a0, #d6a93f 60%, #a87a1e);
+}
+
+/* posters printed in the theme's three inks */
+[data-theme="ice-nine-kills"] .gig-cover.is-type-0 {
+    --paper: #a8141b;
+    --type: #fff1d8;
+}
+
+[data-theme="ice-nine-kills"] .gig-cover.is-type-1 {
+    --paper: #e6d9ba;
+    --type: #8f0d14;
+}
+
+[data-theme="ice-nine-kills"] .gig-cover.is-type-2 {
+    --paper: #150b0a;
+    --type: #e6d9ba;
+}
+
+/* small capitals run small: every name a size up */
+[data-theme="ice-nine-kills"] .card-title {
+    font-size: 23px;
+    line-height: 1;
+}
+
+[data-theme="ice-nine-kills"] .bill {
+    font-size: clamp(23px, 1.9vw, 33px);
+}
+
+[data-theme="ice-nine-kills"] :is(.venue-title, .year-bill-name) {
+    font-size: 27px;
+    line-height: 1;
+}
+
+@media (max-width: 1100px) {
+    [data-theme="ice-nine-kills"][data-banner="slim"] .ink-logo {
+        display: none;
+    }
+}
+
+@media (max-width: 640px) {
+    [data-theme="ice-nine-kills"] .hero-photo,
+    [data-theme="ice-nine-kills"][data-banner="slim"] .hero-photo {
+        right: 0;
+        width: 100%;
+        -webkit-mask-image: linear-gradient(#000 30%, transparent);
+        mask-image: linear-gradient(#000 30%, transparent);
+    }
+    [data-theme="ice-nine-kills"] .hero-shade {
+        background: linear-gradient(rgba(9, 5, 5, 0.55), rgba(9, 5, 5, 0.35) 40%, rgba(9, 5, 5, 0.8));
+    }
+    [data-theme="ice-nine-kills"] .ink-logo {
+        display: none;
+    }
+    [data-theme="ice-nine-kills"] .card-title {
+        font-size: 21px;
+    }
+}
+
+/* the form's longer name needs the logo's place */
+[data-theme="ice-nine-kills"] body:has(.editor-page) .ink-logo {
+    display: none;
+}

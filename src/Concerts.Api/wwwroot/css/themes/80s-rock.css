@@ -1,0 +1,163 @@
+/* 80s Rock: the Sunset Strip. A wall of amp stacks with the lamps lit (img/80s-rock/amps.webp, drawn for this theme),
+   black leather behind everything, and one red light on it. The lettering is Archivo pushed as wide,
+   heavy and slanted as it goes; the page's name is chrome, and so are the ratings. Nothing else shines. */
+
+:root[data-theme="80s-rock"] {
+    --bg: #0a0708;
+    --bg-2: #241a1b;
+    --surface: #191314;
+    --surface-2: #110c0d;
+    --raised: #2f2426;
+    --ink: #f7f4f2;
+    --ink-2: #d2c9c8;
+    --ink-3: #b3a7a6;
+    --line: rgba(255, 226, 220, 0.13);
+    --line-strong: rgba(255, 226, 220, 0.28);
+    --accent: #ff4a38;
+    --accent-ink: #1a0302;
+    --accent-2: #565d69;
+    --gold: #f2c14e;
+    --gold-ink: #241500;
+    --ok: #86d39a;
+    --warn: #f2c14e;
+    --danger: #ff8a8a;
+    --tag-festival: #9cc4ff;
+    --poster-bg: #241a1b;
+    --overlay: rgba(6, 3, 4, 0.86);
+    --focus: #ffffff;
+    --chart-1: #dc4a3b;
+    --chart-2: #4f7fc4;
+    --chart-3: #b13f6f;
+    --chart-4: #11afbd;
+    --chart-5: #338341;
+    --chart-6: #7b5c9f;
+    --chart-7: #b68620;
+    --viz-hi: #dfe3ea;
+
+    --font-display: "Archivo", "Arial Black", sans-serif;
+    --display-weight: 900;
+    --display-stretch: 112%;
+    --display-tracking: -0.02em;
+    --cover-fit: 104;
+    --map-hue: 318deg;
+    --map-sepia: 0.7;
+    --map-colour: 1.9;
+
+    --radius: 3px;
+    --radius-sm: 2px;
+    --rk-chrome: linear-gradient(180deg, #ffffff 6%, #cfd4db 34%, #7d838d 49%, #41454d 53%, #a9afb8 62%, #f5f7f9 88%);
+}
+
+[data-theme="80s-rock"] body::before {
+    background-image: url("../../img/bg/80s-rock.webp");
+}
+
+/* the slant, on names only */
+[data-theme="80s-rock"] :is(.hero-title, .stage-title, .modal-title, .card-title, .gig-cover-name, .bill, .act-name, .scene-name, .wall-name, .spine-name, .flow-caption h2, .venue-title, .year-bill-name, .panel-heading) {
+    font-style: italic;
+}
+
+/* ---------- the banner: the stacks, from behind the top bar down into the page ---------- */
+
+[data-theme="80s-rock"] .hero-art {
+    top: -56px;
+}
+
+[data-theme="80s-rock"] .rk-amps {
+    position: absolute;
+    inset: 0;
+    background: url("../../img/80s-rock/amps.webp") 50% 0 / max(100%, 1300px) auto no-repeat;
+    -webkit-mask-image: linear-gradient(#000 45%, transparent);
+    mask-image: linear-gradient(#000 45%, transparent);
+    animation: photo-in 0.9s ease both;
+}
+
+/* dark behind the words at both ends */
+[data-theme="80s-rock"] .rk-amps::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(10, 7, 8, 0.86), rgba(10, 7, 8, 0.7) 24%, transparent 44% 62%, rgba(10, 7, 8, 0.78) 82%);
+}
+
+[data-theme="80s-rock"] .hero-title {
+    padding: 0 0.08em 0.04em 0;
+    background: var(--rk-chrome);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 0;
+    filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.55));
+}
+
+/* ---------- ratings: a chrome pick ---------- */
+
+[data-theme="80s-rock"] .rating {
+    color: #14100f;
+    filter: drop-shadow(0 0 1px #000) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6));
+}
+
+[data-theme="80s-rock"] .rating::before {
+    background: linear-gradient(165deg, #ffffff 8%, #ced3da 40%, #a4aab3 58%, #e6e9ed 84%);
+}
+
+[data-theme="80s-rock"] .rating-gold {
+    color: var(--gold-ink);
+}
+
+[data-theme="80s-rock"] .rating-gold::before {
+    background: linear-gradient(165deg, #fff3c9 8%, #f2c14e 45%, #c98a1c 62%, #f7d98a 86%);
+}
+
+[data-theme="80s-rock"] .gig-cover.is-type-1 {
+    --paper: #d9dce1;
+    --type: #17120f;
+}
+
+/* the wide letters take more room than the default's narrow ones */
+[data-theme="80s-rock"] .card-title {
+    font-size: 17px;
+    line-height: 1.15;
+}
+
+[data-theme="80s-rock"] .bill {
+    font-size: clamp(17px, 1.35vw, 23px);
+}
+
+[data-theme="80s-rock"] .stage-title {
+    font-size: clamp(34px, 4vw, 68px);
+}
+
+[data-theme="80s-rock"] .stage-title.is-long {
+    font-size: clamp(28px, 3vw, 50px);
+}
+
+[data-theme="80s-rock"] :is(.venue-title, .year-bill-name) {
+    font-size: 19px;
+}
+
+[data-theme="80s-rock"] .act-name {
+    font-size: calc(var(--size) * 0.3); /* wide letters */
+}
+
+[data-theme="80s-rock"] .ticket-bill .modal-title:not(.has-logo) {
+    font-size: calc(var(--art-h) * 0.13);
+}
+
+[data-theme="80s-rock"] :is(.rating, .stat dd, .venue-pin span, .gig-date strong) {
+    font-stretch: 78%;
+    letter-spacing: 0;
+}
+
+@media (max-width: 640px) {
+    [data-theme="80s-rock"] .rk-amps {
+        background-size: auto 340px;
+        background-position: 68% 0;
+    }
+    [data-theme="80s-rock"] .rk-amps::after {
+        background: linear-gradient(rgba(10, 7, 8, 0.35), rgba(10, 7, 8, 0.72) 60%);
+    }
+    [data-theme="80s-rock"] .card-title {
+        font-size: 16px;
+    }
+}

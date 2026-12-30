@@ -1,0 +1,14 @@
+<script>
+            // The view on screen (js/views.js), so the banner is the right size from the first paint.
+            (function () {
+                var v = new URLSearchParams(location.search).get("view");
+                try {
+                    v = v || localStorage.getItem("display:{{arg}}");
+                } catch (e) {}
+                var sheet = v === "grid" || v === "table" || (!v && "{{arg}}" === "bands"), root = document.documentElement.dataset;
+                // Covers have the tall banner only where there's room: a window bigger than a 1080p screen (or a phone)
+                window.tallBanner = matchMedia("(max-width: 640px), (min-width: 1921px) and (min-height: 1081px)");
+                root.layout = v === "table" ? "table" : sheet ? "sheet" : "view";
+                root.banner = root.layout === "sheet" && tallBanner.matches ? "full" : "slim";
+            })();
+        </script>

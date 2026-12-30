@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-asset-version="{{stamp}}">
+    <head>
+        <!-- include head -->
+        <title>Stats | Concerts</title>
+        <script>
+            document.documentElement.dataset.banner = "slim";
+        </script>
+    </head>
+    <body>
+        <!-- include topbar /stats -->
+
+        <header class="hero">
+            <div class="hero-art" aria-hidden="true"></div>
+            <div class="marquee">
+                <div class="marquee-board">
+                    <p class="hero-tagline" id="heroTagline"></p>
+                    <h1 class="hero-title">Stats</h1>
+                    <dl class="hero-stats" id="stats"><div class="stat stat-placeholder"><dt>&nbsp;</dt><dd>–</dd></div></dl>
+                </div>
+            </div>
+        </header>
+
+        <main class="page stats-page">
+            <div class="stats-tabs" role="tablist" aria-label="Stats">
+                <button type="button" role="tab" id="tab-concerts" data-tab="concerts" aria-controls="panel-concerts" aria-selected="true">All of it</button>
+                <button type="button" role="tab" id="tab-review" data-tab="review" aria-controls="panel-review" aria-selected="false" tabindex="-1">Year in review</button>
+            </div>
+            <div role="tabpanel" id="panel-concerts" aria-labelledby="tab-concerts">
+                <div class="stats-filters" id="statsFilters" aria-label="Filter the stats"></div>
+                <div id="statsRoot" class="stats-root"></div>
+            </div>
+            <div role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden>
+                <div id="reviewRoot" class="stats-root"></div>
+            </div>
+        </main>
+
+        <!-- include footer -->
+        <!-- include scripts -->
+        <script src="/js/charts.js"></script>
+        <script src="/js/stats.js"></script>
+        <script src="/js/stats-review.js"></script>
+    </body>
+</html>

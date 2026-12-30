@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Offline | Concerts</title>
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <meta name="theme-color" content="#0a0704" />
+        <!-- Shown by the service worker when a page isn't cached and there's no connection.
+             Self-contained on purpose: nothing else may be available offline. -->
+        <style>
+            :root {
+                color-scheme: dark;
+            }
+            body {
+                margin: 0;
+                min-height: 100vh;
+                display: grid;
+                place-items: center;
+                padding: 24px;
+                box-sizing: border-box;
+                background: linear-gradient(160deg, #4e3208, #0a0704 55%) fixed, #0a0704;
+                color: #faf3e4;
+                font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+                text-align: center;
+            }
+            img {
+                width: 72px;
+                height: 72px;
+            }
+            h1 {
+                margin: 16px 0 8px;
+                font-size: 1.5rem;
+            }
+            p {
+                margin: 0 0 20px;
+                opacity: 0.8;
+                max-width: 32ch;
+            }
+            .actions {
+                display: flex;
+                gap: 10px;
+                justify-content: center;
+                flex-wrap: wrap;
+            }
+            button,
+            a {
+                font: inherit;
+                padding: 10px 18px;
+                border-radius: 6px;
+                border: 1px solid #f5b52e;
+                background: #f5b52e;
+                color: #1d1200;
+                text-decoration: none;
+                cursor: pointer;
+            }
+            a {
+                background: transparent;
+                color: #faf3e4;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <img src="/icons/icon-192.png" alt="" />
+            <h1>You're offline</h1>
+            <p>This page needs a connection. Concerts, Upcoming, Bands, Venues and Stats work without one once the app has saved them.</p>
+            <div class="actions">
+                <button type="button" onclick="location.reload()">Try again</button>
+                <a href="/">Concerts</a>
+            </div>
+        </main>
+    </body>
+</html>
