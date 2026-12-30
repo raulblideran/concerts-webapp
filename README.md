@@ -35,7 +35,7 @@ container starts, so after a change run `./dev.sh down` and `./dev.sh`.
 | `./dev.sh ef migrations add <Name>` | add a migration (applied when the app starts) |
 | `./dev.sh seed` | add the concerts in `Import/seed.json`. Running it again only adds what's missing |
 | `./dev.sh create-user <name> [--role Admin\|Editor]` | create a user |
-| `./dev.sh lookup-bands [--all]` | look up the bands that haven't been yet, or all of them again for newer pictures |
+| `./dev.sh lookup-bands [--all]` | look up the bands, tours and festivals that haven't been yet; with `--all`, every band again for newer pictures |
 | `./dev.sh shell` / `./dev.sh dotnet …` | a shell, or any dotnet command, in the container |
 | `./dev.sh rebuild` / `down` / `nuke` | rebuild the image; remove the pod; remove the pod **and** the database |
 
@@ -51,7 +51,7 @@ of these sites goes away, nothing you've saved does.
 |---|---|---|
 | [TheAudioDB](https://www.theaudiodb.com) | a band's genre, country, year formed and bio; a logo or picture when the ones below have none | none (their public one) |
 | [Apple Music](https://music.apple.com) | a band's current photo, wide picture and logo, read from its public page | none |
-| [Wikimedia Commons](https://commons.wikimedia.org) and [Wikidata](https://www.wikidata.org) | live photos, first the ones taken on a night you were there; drawn logos; and which band is which when two share a name | none |
+| [Wikimedia Commons](https://commons.wikimedia.org) and [Wikidata](https://www.wikidata.org) | live photos, first the ones taken on a night you were there; drawn logos of bands, festivals and tours; and which band is which when two share a name | none |
 | [Deezer](https://developers.deezer.com) | band names as you type, and a photo when Apple Music's is missing or only a logo | none |
 | [OpenStreetMap](https://nominatim.org) | a venue's address, coordinates and website; the map | none |
 | [Wikidata](https://www.wikidata.org) | a venue's capacity, where it has one | none |
@@ -61,6 +61,8 @@ Pictures are copied into the database, shrunk to the size the site shows. **Choo
 every photo, wide picture and logo found, or takes your own file or link; what you choose is never replaced by a
 lookup. Photos from Commons are credited to their photographer at the foot of the band's page, as their licences ask.
 
+- **A tour's or festival's logo** is on every concert of it, in place of its name. Few have a free one to find, so the
+  form has a place for yours under the Tour or Festival field: a file, or a link to one. See-through PNGs look best.
 - A new band is looked up shortly after you save the concert. Pictures you chose yourself are never replaced.
 - Set lists are fetched when you open a concert, credited to setlist.fm and kept in memory only, never in the database.
 - Requests say they come from `concerts-webapp/1.0` and carry nothing about you.
@@ -91,6 +93,8 @@ The same as `movies-webapp`.
 | `POST /api/concerts`, `PUT`/`DELETE /api/concerts/{id}` and its `/poster` | Editor |
 | `GET /api/bands`, `/api/bands/{id}`, `/api/bands/{id}/image/{photo\|logo\|art}` | anyone |
 | `PUT /api/bands/{id}`, `POST …/lookup`, `GET …/pictures`, `PUT`/`DELETE …/image/{kind}`, `POST …/image/{kind}/choose` | Editor |
+| `GET /api/tours/{id}/logo`, `/api/festivals/{id}/logo` | anyone |
+| `PUT`/`DELETE` of the same two | Editor |
 | `GET /api/venues` | anyone |
 | `PUT /api/venues/{id}` | Editor |
 | `GET /api/lookup/bands`, `/venues`, `/shows`, `/same-night` | Editor, 120 a minute |
@@ -112,9 +116,9 @@ src/Concerts.Api/
   LinkPreview.cs                the og: tags chat apps read
   Cli.cs                        create-user, seed and lookup-bands
   Data/                         Concert and its acts, bands, tours, festivals, venues, pictures, migrations
-  Endpoints/                    concerts, bands and venues, lookups, auth, users
+  Endpoints/                    concerts, bands and venues, tours' and festivals' logos, lookups, auth, users
   Services/                     saving a concert, the clients for the sites above
-  Import/                       seed.json, the CSV export
+  Import/                       seed.json and its logos, the CSV export
   wwwroot/
     partials/                   what the pages share: <!-- include topbar /bands -->
     index.html, upcoming.html   Concerts and Upcoming, both run by js/app.js
@@ -131,8 +135,9 @@ tests/Concerts.Api.Tests/       the real app on an in-memory database, with a pr
 
 ## Themes
 
-**Front row** is the default, in `css/site.css`. **80s Rock**, **Ice Nine Kills** and **GTA VI** are each one file in
-`css/themes/`, an entry in `js/theme.js` for the banner, and a background in `img/bg/` (GTA VI's is with its pictures).
+**Front row** is the default, in `css/site.css`. **80s Rock**, **GTA VI**, **Ice Nine Kills**, **Download**,
+**From Zero** (Linkin Park) and **Photo pit** (black and white) are each one file in `css/themes/`, an entry in
+`js/theme.js` for the banner, and a background in `img/bg/` (GTA VI's is with its pictures).
 A theme mostly sets the colours and lettering at the top of `site.css`. Its seven chart colours are checked for
 colour-blind readers.
 

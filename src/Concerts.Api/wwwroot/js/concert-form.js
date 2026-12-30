@@ -240,41 +240,54 @@
     };
     const same = (a, b) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
-    // ---------- the poster ----------
+    // ---------- the poster, and the tour's or festival's logo ----------
 
-    async function shrink(file, longest = 1200) {
+    async function redraw(file, longest, paint, type, quality) {
         const bitmap = await createImageBitmap(file);
         const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
         canvas.height = Math.max(1, Math.round(bitmap.height * scale));
         const g = canvas.getContext("2d");
-        g.fillStyle = "#fff";
-        g.fillRect(0, 0, canvas.width, canvas.height);
+        if (paint) {
+            g.fillStyle = paint;
+            g.fillRect(0, 0, canvas.width, canvas.height);
+        }
         g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         bitmap.close?.();
-        return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't read that picture."))), "image/jpeg", 0.86));
+        return { canvas, blob: await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't read that picture."))), type, quality)) };
+    }
+    const asPoster = (file) => redraw(file, 1200, "#fff", "image/jpeg", 0.86);
+    // keeps what's see-through, and says so when nothing is
+    async function asLogo(file) {
+        const { canvas, blob } = await redraw(file, 1400, null, "image/png");
+        const c = document.createElement("canvas");
+        [c.width, c.height] = [60, 60];
+        const g = c.getContext("2d");
+        g.drawImage(canvas, 0, 0, 60, 60);
+        const clear = g.getImageData(0, 0, 60, 60).data.some((x, i) => i % 4 === 3 && x < 200);
+        return { blob, note: clear ? "" : "It has a background, so it'll show as a box. A see-through PNG looks best." };
     }
 
-    // Shows the poster (or the headliner's photo, which stands in for it) and takes yours: chosen, dropped, pasted, or
-    // fetched from a link. It's kept until the form is saved.
-    function posterField(d, row) {
-        const box = d.$("[data-poster-drop]"), slot = d.$("[data-poster]"), status = d.$("[data-poster-status]");
-        const fileInput = d.$("[data-poster-file]"), linkInput = d.$("[data-poster-url]"), fetchButton = d.$("[data-poster-fetch]");
-        const state = { action: "keep", blob: null, url: null }; // keep | set | remove
+    // Shows a picture and takes yours: chosen, dropped, pasted, or fetched from a link. It's kept until the form is
+    // saved. In the markup its parts are data-{key}-drop, -slot, -status, -file, -url, -fetch, -remove and -undo.
+    //   saved()   the link of the one it has now, or null
+    //   read      asPoster or asLogo
+    //   words     { alt, fresh, own, stand, none } for its status line
+    //   paste     whether a picture pasted anywhere in the form is for it
+    function pictureField(d, { key, saved, read, words, paste = false }) {
+        const part = (name) => d.$(`[data-${key}-${name}]`);
+        const box = part("drop"), slot = part("slot"), status = part("status"), fileInput = part("file"), linkInput = part("url"), fetchButton = part("fetch");
+        const state = { action: "keep", blob: null, url: null, note: "" }; // keep | set | remove
         let problem = "", stand = "";
 
         function show() {
-            const url = state.action === "set" ? state.url : state.action === "remove" ? null : row?.posterUrl;
-            slot.innerHTML = url || stand ? `<img src="${esc(url ?? stand)}" alt="${url ? "The poster" : ""}">` : "No picture yet";
-            status.textContent = problem || (
-                state.action === "set" ? "Your new poster: it's kept when you save."
-                : url ? "Your own poster."
-                : stand ? "The headliner's photo stands in until you add a poster."
-                : "Add the poster, or a photo of your ticket.");
+            const url = state.action === "set" ? state.url : state.action === "remove" ? null : saved();
+            slot.innerHTML = url || stand ? `<img src="${esc(url ?? stand)}" alt="${url ? words.alt : ""}">` : "None yet";
+            status.textContent = problem || (state.action === "set" ? state.note || words.fresh : url ? words.own : stand ? words.stand : words.none);
             status.classList.toggle("status-bad", !!problem);
-            d.$("[data-poster-remove]").classList.toggle("hidden", !(state.action === "keep" && row?.posterUrl));
-            d.$("[data-poster-undo]").classList.toggle("hidden", state.action === "keep");
+            part("remove").classList.toggle("hidden", !(state.action === "keep" && saved()));
+            part("undo").classList.toggle("hidden", state.action === "keep");
         }
         const fail = (message) => {
             problem = message;
@@ -285,9 +298,9 @@
             problem = "";
             status.textContent = "Reading the picture…";
             try {
-                const blob = await shrink(file);
+                const { blob, note = "" } = await read(file);
                 if (state.url) URL.revokeObjectURL(state.url);
-                Object.assign(state, { action: "set", blob, url: URL.createObjectURL(blob) });
+                Object.assign(state, { action: "set", blob, note, url: URL.createObjectURL(blob) });
                 show();
             } catch {
                 fail("Couldn't read that picture.");
@@ -324,22 +337,22 @@
             e.preventDefault(); // fetches it rather than saving the form
             fromLink();
         });
-        const undo = () => {
-            if (state.url) URL.revokeObjectURL(state.url);
-            Object.assign(state, { action: "keep", blob: null, url: null });
-            problem = "";
-            show();
-        };
-        d.$("[data-poster-remove]").onclick = () => {
+        part("remove").onclick = () => {
             state.action = "remove";
             show();
         };
-        d.$("[data-poster-undo]").onclick = undo;
-        // a picture pasted anywhere in the form (text pastes as usual)
-        d.root.addEventListener("paste", (e) => {
+        part("undo").onclick = () => {
+            if (state.url) URL.revokeObjectURL(state.url);
+            Object.assign(state, { action: "keep", blob: null, url: null, note: "" });
+            problem = "";
+            show();
+        };
+        // text pastes as usual
+        (paste ? d.root : box).addEventListener("paste", (e) => {
             const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
             if (!file) return;
             e.preventDefault();
+            e.stopPropagation();
             take(file);
         });
         // a file dropped on it, or a picture dragged from another tab (its link)
@@ -359,15 +372,21 @@
         });
         show();
         return {
+            // it's about another tour or festival now: taking the last one's logo off doesn't carry over
+            moved() {
+                problem = "";
+                if (state.action === "remove") state.action = "keep";
+                show();
+            },
             standIn(url) {
                 stand = url ?? "";
                 show();
             },
             change: () => (state.action === "set" ? `set:${state.blob.size}` : state.action),
-            // after the concert is saved: the concert with its poster, or null when that didn't change
-            async save(id) {
-                if (state.action === "set") return api("PUT", `/api/concerts/${id}/poster`, state.blob);
-                if (state.action === "remove") return api("DELETE", `/api/concerts/${id}/poster`);
+            // sends it to its address once the concert is saved: the answer, or null when it didn't change
+            async save(address) {
+                if (state.action === "set") return api("PUT", address, state.blob);
+                if (state.action === "remove") return api("DELETE", address);
                 return null;
             },
             dispose: () => state.url && URL.revokeObjectURL(state.url),
@@ -408,7 +427,7 @@
             <div data-error class="${CLS.error}" role="alert"></div>
             <form class="editor" novalidate>
                 <div class="editor-poster" data-poster-drop>
-                    <div data-poster class="poster-slot"></div>
+                    <div data-poster-slot class="poster-slot"></div>
                     <p class="cover-status" data-poster-status role="status"></p>
                     <label class="btn btn-small btn-block cover-attach">Choose a picture<input type="file" accept="image/*" class="sr-only" data-poster-file></label>
                     <div class="cover-link"><input type="url" class="input" data-poster-url placeholder="Or paste its link" aria-label="Link to a picture"><button type="button" class="btn btn-small" data-poster-fetch>Get</button></div>
@@ -459,6 +478,16 @@
                     </div>
 
                     ${f("Tour", input("tour", row?.tour?.name, `maxlength="300"`), { cls: "only-concert" })}
+                    <div class="logo-edit hidden" data-logo-drop>
+                        <div data-logo-slot class="logo-slot"></div>
+                        <div class="logo-tools">
+                            <p class="cover-status" data-logo-status role="status"></p>
+                            <label class="btn btn-small cover-attach">Choose a logo<input type="file" accept="image/*" class="sr-only" data-logo-file></label>
+                            <div class="cover-link"><input type="url" class="input" data-logo-url placeholder="Or paste its link" aria-label="Link to a logo"><button type="button" class="btn btn-small" data-logo-fetch>Get</button></div>
+                            <button type="button" class="btn btn-small hidden" data-logo-remove>Remove the logo</button>
+                            <button type="button" class="btn btn-small hidden" data-logo-undo>Undo</button>
+                        </div>
+                    </div>
 
                     <div class="row row-3">
                         ${f("Ticket price", `<div class="price-ask"><input name="ticketPrice" type="number" min="0" step="0.01" class="input" value="${v(row?.ticketPrice)}" placeholder="0.00"><select name="currency" class="input" aria-label="Currency">${[...new Set([currency, ...CURRENCIES])].map((c) => `<option ${c === currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>`)}
@@ -490,8 +519,23 @@
         const form = d.$("form");
         form.querySelectorAll("[data-date]").forEach(DatePicker.attach);
         const companions = chipInput(d.$("[data-companions]"), row?.companions ?? [], unique(all.flatMap((r) => r.companions)), `companions-${uid}`);
-        const poster = posterField(d, row);
         const isFestival = () => form.kind.value === "Festival";
+        const poster = pictureField(d, {
+            key: "poster",
+            saved: () => row?.posterUrl ?? null,
+            read: asPoster,
+            words: { alt: "The poster", fresh: "Your new poster: it's kept when you save.", own: "Your own poster.", stand: "The headliner's photo stands in until you add a poster.", none: "Add the poster, or a photo of your ticket." },
+            paste: true,
+        });
+        // The logo is the tour's or the festival's, so every concert of it has it: the one the name in the box has now
+        const eventKind = () => (isFestival() ? "festival" : "tour");
+        const eventNow = () => [row, ...all].map((r) => r?.[eventKind()]).find((e) => e && same(e.name, form[eventKind()].value)) ?? null;
+        const logo = pictureField(d, {
+            key: "logo",
+            saved: () => eventNow()?.logoUrl ?? null,
+            read: asLogo,
+            words: { alt: "The logo", fresh: "The new logo: it's kept when you save.", get own() { return isFestival() ? "Shown on every year of this festival." : "Shown on every concert of this tour."; }, stand: "", none: "A see-through PNG looks best. Some are found by themselves after you save." },
+        });
 
         // ---------- who played: one row a band, in the order they're listed ----------
 
@@ -624,7 +668,7 @@
             }
             return days;
         }
-        let shape = "";
+        let shape = "", eventShown = eventNow()?.id;
         function refreshShape() {
             const festival = isFestival(), days = festivalDays();
             form.classList.toggle("is-festival", festival);
@@ -633,6 +677,13 @@
             form.classList.toggle("has-days", days.length > 0);
             d.$("[data-lineup-legend]").textContent = festival ? "Who you saw" : "Line-up";
             d.$("[data-add-act]").textContent = festival ? "Add a band" : "Add an opener";
+            const logoBox = d.$("[data-logo-drop]"), under = form[eventKind()].closest(festival ? ".only-festival" : ".only-concert");
+            if (logoBox.previousElementSibling !== under) under.after(logoBox);
+            logoBox.classList.toggle("hidden", !text(form[eventKind()].value));
+            if (eventNow()?.id !== eventShown) {
+                eventShown = eventNow()?.id;
+                logo.moved();
+            }
             const next = `${days.join()}|${actRows.children.length}`;
             if (next !== shape) acts().forEach((a) => a.days(days));
             shape = next;
@@ -814,7 +865,7 @@
         }
 
         d.$("[data-cancel]").onclick = () => onCancel?.();
-        let savedRow = row; // once added, trying again after a failed poster changes that concert
+        let savedRow = row; // once added, trying again after a failed picture changes that concert
         form.onsubmit = (e) => {
             e.preventDefault();
             companions.get();
@@ -834,18 +885,25 @@
                 let saved = savedRow ? await api("PUT", `/api/concerts/${savedRow.id}`, body()) : await api("POST", "/api/concerts", body());
                 savedRow = saved;
                 try {
-                    saved = (await poster.save(saved.id)) ?? saved;
+                    saved = (await poster.save(`/api/concerts/${saved.id}/poster`)) ?? saved;
                 } catch (err) {
                     throw new Error(`The concert is saved, but not its poster: ${err.message}`);
                 }
+                const kind = eventKind(), event = saved[kind];
+                try {
+                    if (event) saved = { ...saved, [kind]: (await logo.save(`/api/${kind}s/${event.id}/logo`)) ?? event };
+                } catch (err) {
+                    throw new Error(`The concert is saved, but not the ${kind}'s logo: ${err.message}`);
+                }
                 markClean();
                 poster.dispose();
+                logo.dispose();
                 await onSaved?.(Gigs.normalise(saved), isNew);
             });
         };
 
         // anything different from how it opened
-        const snapshot = () => JSON.stringify([body(), form.date.value, form.endDate.value, poster.change()]);
+        const snapshot = () => JSON.stringify([body(), form.date.value, form.endDate.value, poster.change(), logo.change()]);
         const initial = snapshot();
         let clean = false;
         const markClean = () => (clean = true);

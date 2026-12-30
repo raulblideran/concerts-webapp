@@ -147,7 +147,7 @@
         return c;
     }
 
-    function drawTicket(row, theme, { photo, logo, set }) {
+    function drawTicket(row, theme, { photo, logo, event, eventLogo, set }) {
         const { colors: c, display } = theme;
         const inner = TICKET_W - PAD * 2;
         const displayFont = (size) => `${display.style}${display.weight} ${display.stretch}${size}px ${display.family}`;
@@ -184,9 +184,13 @@
         const onPhoto = photo && !row.posterUrl;
         if (!onPhoto) add(title.height + 44, (ctx, y) => title.draw(ctx, y + 44));
 
-        if (row.tour) {
+        if (eventLogo) {
+            const shape = eventLogo.width / eventLogo.height;
+            const w = Math.min(190 * Math.sqrt(shape), 110 * shape, inner);
+            add(w / shape + 40, (ctx, y) => ctx.drawImage(eventLogo, PAD, y + 34, w, w / shape));
+        } else if (event) {
             measure.font = bodyFont(31, 600);
-            const lines = atMost(measure, wrap(measure, row.tour.name, inner), 2, inner);
+            const lines = atMost(measure, wrap(measure, event.name, inner), 2, inner);
             add(lines.length * 40 + 24, (ctx, y) => {
                 ctx.font = bodyFont(31, 600);
                 ctx.fillStyle = c.ink;
@@ -329,12 +333,14 @@
         const theme = readTheme();
         const d = theme.display;
         const picture = row.posterUrl ?? Gigs.lead(row)?.photoUrl;
-        const lead = Gigs.lead(row);
-        const mark = !row.posterUrl && lead?.logoUrl && row.title === lead.name ? lead.logoUrl : null;
-        const [poster, backdrop, logo, songs] = await Promise.all([
+        const mark = !row.posterUrl ? Gigs.titled(row)?.logoUrl : null;
+        const event = row.tour ?? (row.name ? row.festival : null);
+        const loadLogo = (url) => (url ? loadImage(url).then((img) => (Gigs.logoIsDark(url) ? whitened(img) : img)).catch(() => null) : null);
+        const [poster, backdrop, logo, eventLogo, songs] = await Promise.all([
             picture ? loadImage(picture).catch(() => null) : null,
             theme.backdrop ? loadImage(theme.backdrop).catch(() => null) : null,
-            mark ? loadImage(mark).then((img) => (Gigs.logoIsDark(mark) ? whitened(img) : img)).catch(() => null) : null,
+            loadLogo(mark),
+            loadLogo(event?.logoUrl),
             Promise.resolve(set).catch(() => null),
             // the lettering has to be there before a canvas can use it
             document.fonts.load(`${d.style}${d.weight} ${d.stretch}60px ${d.family}`, row.title).catch(() => {}),
@@ -353,7 +359,7 @@
             ctx.imageSmoothingQuality = "high";
             drawCover(ctx, backdrop, 0, 0, W, H);
         }
-        const ticket = drawTicket(row, theme, { photo: poster, logo, set: songs });
+        const ticket = drawTicket(row, theme, { photo: poster, logo, event, eventLogo, set: songs });
         ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
         ctx.shadowBlur = 60;
         ctx.shadowOffsetY = 18;

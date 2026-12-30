@@ -108,6 +108,7 @@ builder.Services.Configure<LookupOptions>(config.GetSection("Lookup"));
 builder.Services.AddScoped<ConcertWriter>();
 builder.Services.AddScoped<BandPictureFinder>();
 builder.Services.AddScoped<BandMetadataService>();
+builder.Services.AddScoped<EventLogos>();
 builder.Services.AddSingleton<BandLookupSignal>();
 builder.Services.AddHostedService<BandLookupWorker>();
 
@@ -283,6 +284,7 @@ app.MapGet("/sw.js", (HttpContext ctx) =>
 });
 app.MapConcertsEndpoints();
 app.MapBandsEndpoints();
+app.MapEventsEndpoints();
 app.MapLookupEndpoints();
 app.MapAuthEndpoints();
 app.MapUsersEndpoints();

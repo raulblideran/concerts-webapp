@@ -37,7 +37,7 @@
         line: (r) => [Gigs.whenShort(r), Gigs.placeText(r)].filter(Boolean).join(", "),
         badge: (r) => (r.list === "upcoming" ? `<span class="countdown-chip">${esc(Gigs.countdownText(r))}</span>` : Gigs.ratingHtml(r.rating)),
         backdrop: (r) => Gigs.lead(r)?.artUrl ?? Gigs.lead(r)?.photoUrl,
-        logo: (r) => (!r.name && !Gigs.isFestival(r) && Gigs.headliners(r).length === 1 ? Gigs.logo(Gigs.lead(r)) : ""),
+        logo: (r) => Gigs.logo(Gigs.titled(r)),
         // the more bands on the bill, the thicker the spine
         spine: (r) => ({ width: clamp(32 + r.acts.length * 3, 35, 68), foot: r.rating ?? "", cap: r.date ? `${r.date.slice(8, 10)}/${r.date.slice(5, 7)}` : "" }),
         // the better the night, the bigger it hangs

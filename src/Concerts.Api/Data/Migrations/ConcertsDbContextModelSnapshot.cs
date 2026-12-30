@@ -326,6 +326,42 @@ namespace Concerts.Api.Data.Migrations
                     b.ToTable("ConcertPosters");
                 });
 
+            modelBuilder.Entity("Concerts.Api.Data.EventLogo", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<int?>("FestivalId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TourId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FestivalId")
+                        .IsUnique();
+
+                    b.HasIndex("TourId")
+                        .IsUnique();
+
+                    b.ToTable("EventLogos");
+                });
+
             modelBuilder.Entity("Concerts.Api.Data.Festival", b =>
                 {
                     b.Property<int>("Id")
@@ -333,6 +369,12 @@ namespace Concerts.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LogoLookedUpAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LogoUpdatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -358,6 +400,12 @@ namespace Concerts.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LogoLookedUpAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LogoUpdatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -638,6 +686,23 @@ namespace Concerts.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Concert");
+                });
+
+            modelBuilder.Entity("Concerts.Api.Data.EventLogo", b =>
+                {
+                    b.HasOne("Concerts.Api.Data.Festival", "Festival")
+                        .WithOne()
+                        .HasForeignKey("Concerts.Api.Data.EventLogo", "FestivalId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Concerts.Api.Data.Tour", "Tour")
+                        .WithOne()
+                        .HasForeignKey("Concerts.Api.Data.EventLogo", "TourId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Festival");
+
+                    b.Navigation("Tour");
                 });
 
             modelBuilder.Entity("Concerts.Api.Data.Tour", b =>

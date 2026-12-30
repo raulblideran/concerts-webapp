@@ -413,6 +413,23 @@
     line-height: 1.35;
 }
 
+/* the tour's own lettering, smaller than the band's */
+.modal-tour.has-logo {
+    margin-top: 14px;
+    line-height: 0;
+}
+
+.modal-tour .band-logo {
+    width: min(calc(var(--art-h) * 0.4 * sqrt(var(--shape, 4))), calc(var(--art-h) * 0.22 * var(--shape, 4)));
+    max-width: min(100%, 440px);
+    height: auto;
+    filter: drop-shadow(0 1px 8px rgba(0, 0, 0, 0.7));
+}
+
+.modal-tour .band-logo.is-dark {
+    filter: brightness(0) invert(1);
+}
+
 .ticket-lead {
     display: flex;
     align-items: center;
@@ -1037,6 +1054,63 @@
 .editor-poster.is-dropping .poster-slot {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 12%, var(--poster-bg));
+}
+
+/* the tour's or festival's logo, under its name */
+.logo-edit {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 14px 18px;
+    align-items: center;
+    margin-top: 10px;
+}
+
+.logo-slot {
+    display: grid;
+    place-items: center;
+    height: 92px;
+    padding: 12px 16px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--ink-3);
+    font-size: 14px;
+}
+
+.logo-slot img {
+    max-height: 66px;
+    object-fit: contain;
+}
+
+.logo-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.logo-tools .cover-status {
+    flex-basis: 100%;
+}
+
+.logo-tools .cover-link {
+    flex: 1 1 240px;
+}
+
+.logo-tools .cover-link .input {
+    padding-block: 7px;
+    font-size: 14px;
+}
+
+.logo-edit.is-dropping .logo-slot {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
+}
+
+@media (max-width: 640px) {
+    .logo-edit {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .kind-pick {

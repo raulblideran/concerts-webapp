@@ -25,6 +25,14 @@
     const openers = (row) => row.acts.filter((a) => a.role !== "Headliner");
     // who a list names beside the concert's title: the openers, or everyone at a festival, its headliners first
     const bill = (row) => (isFestival(row) ? [...headliners(row), ...openers(row)] : openers(row));
+    // Whose name the title is, so their logo can stand for it: the only headliner, or the festival (its title has the
+    // year). Null when the concert has a name of its own or two headliners.
+    const titled = (row) => {
+        const heads = headliners(row);
+        if (row.name) return null;
+        if (isFestival(row)) return row.festival && { name: row.title, logoUrl: row.festival.logoUrl };
+        return heads.length === 1 && row.title === heads[0].band.name ? heads[0].band : null;
+    };
     // the band whose pictures stand for the concert
     const lead = (row) => (headliners(row)[0] ?? row.acts[0])?.band ?? null;
 
@@ -85,11 +93,11 @@
 
     // A concert's cover: your own poster, or one made of the headliner's photo with their logo (or name) and the date
     // on it, or for a band with no photo a poster of plain lettering. The lettering scales with the cover
-    // (css/concerts.css .gig-cover), so it's the same in a strip or on the wall. band: whose logo can stand for name.
-    function made(name, band, date) {
+    // (css/concerts.css .gig-cover), so it's the same in a strip or on the wall. of: whose logo can stand for name.
+    function made(name, band, date, of = band) {
         // never breaks a word: the longest one sets how big the lettering can be
         const longest = Math.max(...name.split(/[\s-]+/).map((w) => w.length));
-        const mark = name === band?.name ? logo(band, "gig-cover-logo") : "";
+        const mark = of ? logo(of, "gig-cover-logo") : "";
         const foot = `<span class="gig-cover-foot">${mark || `<span class="gig-cover-name${name.length > 18 ? " is-long" : ""}" style="--n:${longest}">${esc(name)}</span>`}${date ? `<span class="gig-cover-date">${esc(date)}</span>` : ""}</span>`;
         if (band?.photoUrl) return `<span class="gig-cover${mark ? " has-logo" : ""}">${picture(band.photoUrl)}${foot}</span>`;
         let hash = 0;
@@ -97,11 +105,11 @@
         return `<span class="gig-cover is-type is-type-${hash % 3}">${foot}</span>`;
     }
     const cover = (row) =>
-        row.posterUrl ? picture(row.posterUrl) : made(isFestival(row) && row.festival ? row.festival.name : row.title, lead(row), !row.date || isFestival(row) ? String(row.year) : shortDate(row.date));
+        row.posterUrl ? picture(row.posterUrl) : made(isFestival(row) && row.festival ? row.festival.name : row.title, lead(row), !row.date || isFestival(row) ? String(row.year) : shortDate(row.date), titled(row));
     const bandCover = (band) => made(band.name, band);
 
-    // A band's logo, for a dark page. Some are drawn in black: those are turned white (they're our own copies, so
-    // the page can look at their pixels).
+    // The logo of a band, a tour or a festival, for a dark page. Some are drawn in black: those are turned white (they're
+    // our own copies, so the page can look at their pixels).
     const dark = new Map(); // url → bool
     function logo(band, cls = "") {
         if (!band?.logoUrl) return "";
@@ -117,13 +125,16 @@
         const g = c.getContext("2d", { willReadFrequently: true });
         g.drawImage(img, 0, 0, 64, 32);
         const px = g.getImageData(0, 0, 64, 32).data;
-        let sum = 0, weight = 0;
+        let sum = 0, weight = 0, bright = 0;
         for (let i = 0; i < px.length; i += 4) {
             // its brightest channel: a strong purple reads on black, a dark grey doesn't
-            sum += Math.max(px[i], px[i + 1], px[i + 2]) * px[i + 3];
+            const light = Math.max(px[i], px[i + 1], px[i + 2]);
+            sum += light * px[i + 3];
             weight += px[i + 3];
+            if (light > 200) bright += px[i + 3];
         }
-        dark.set(url, weight > 0 && sum / weight < 90);
+        // white letters on a black shape are fine as they are: turned white, they'd be a blank block
+        dark.set(url, weight > 0 && sum / weight < 90 && bright / weight < 0.12);
         img.classList.toggle("is-dark", dark.get(url));
     }
     const logoIsDark = (url) => !!dark.get(url);
@@ -145,7 +156,7 @@
     const setlistsOn = () => (status ??= fetch("/api/lookup/status").then((r) => (r.ok ? r.json() : null)).then((s) => !!s?.setlistFm).catch(() => false));
 
     window.Gigs = {
-        LISTS, normalise, loadAll, isFestival, headliners, openers, bill, lead, today, isoOf, longDate, shortDate, weekday,
+        LISTS, normalise, loadAll, isFestival, headliners, openers, bill, titled, lead, today, isoOf, longDate, shortDate, weekday,
         whenText, whenShort, sortDate, countdown, countdownText, daysUntil, placeText, address, mapUrl,
         cover, bandCover, logo, logoIsDark, initials, ratingHtml, price, listText, setlistsOn,
         editUrl: (id) => `/concerts/${id}/edit`,

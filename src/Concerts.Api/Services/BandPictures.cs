@@ -149,9 +149,7 @@ public partial class WikimediaClient(HttpClient http, IOptions<LookupOptions> op
         if (search?.RootElement.Get("query")?.List("search").FirstOrDefault().Text("title") is not { } id) return null;
         using var doc = await AskAsync("Wikidata", $"https://www.wikidata.org/wiki/Special:EntityData/{Uri.EscapeDataString(id)}.json", ct);
         if (doc?.RootElement.Get("entities")?.Get(id)?.Get("claims") is not { } claims) return null;
-        string? Value(string property) => claims.List(property)
-            .OrderBy(c => c.Text("rank") switch { "preferred" => 0, "normal" => 1, _ => 2 })
-            .Select(c => c.Get("mainsnak")?.Get("datavalue")?.Text("value")).FirstOrDefault(v => v is not null);
+        string? Value(string property) => Values(claims, property).Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
         return new(Value("P2850"), Value("P2722"), Value("P373"), Value("P154"));
     }
 
@@ -161,6 +159,63 @@ public partial class WikimediaClient(HttpClient http, IOptions<LookupOptions> op
         if (!file.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) return null;
         using var doc = await AskAsync(Site, $"{Commons}&titles={Uri.EscapeDataString($"File:{file}")}&iiurlwidth=1280{ImageInfo}", ct);
         return Files(doc).Select(f => f.Link).FirstOrDefault();
+    }
+
+    // Wikidata's "concert tour" and "music festival": its "The Eras Tour" is also a film, and "Hellfest" too
+    private const string ConcertTour = "Q1573906", MusicFestival = "Q868557";
+
+    public async Task<PictureLink?> FestivalLogoAsync(string name, CancellationToken ct = default) =>
+        (await EventsAsync(name, MusicFestival, ct)).Select(e => e.LogoFile).FirstOrDefault() is { } file ? await FreeLogoAsync(file, ct) : null;
+
+    /// <summary>A tour's logo, when Wikidata says it was this band's: tours share names.</summary>
+    public async Task<PictureLink?> TourLogoAsync(string name, Band? headliner, CancellationToken ct = default)
+    {
+        if (headliner is null) return null;
+        foreach (var (file, performer) in await EventsAsync(name, ConcertTour, ct))
+        {
+            if (performer is null) continue;
+            using var doc = await AskAsync("Wikidata", $"https://www.wikidata.org/w/api.php?format=json&action=wbgetentities&props=claims%7Clabels&languages=en&ids={performer}", ct);
+            var who = doc?.RootElement.Get("entities")?.Get(performer);
+            var mbid = who?.Get("claims") is { } claims ? Values(claims, "P434").Select(v => v.GetString()).FirstOrDefault() : null;
+            var theirs = mbid is not null && headliner.MusicBrainzId is { } known ? mbid == known
+                : who?.Get("labels")?.Get("en")?.Text("value") is { } label && Names.Same(label, headliner.Name);
+            if (theirs) return await FreeLogoAsync(file, ct);
+        }
+        return null;
+    }
+
+    /// <summary>The tours or festivals of that name that have a logo: its file, and who a tour was by.</summary>
+    private async Task<List<(string LogoFile, string? Performer)>> EventsAsync(string name, string type, CancellationToken ct)
+    {
+        using var search = await AskAsync("Wikidata", $"https://www.wikidata.org/w/api.php?format=json&action=wbsearchentities&type=item&language=en&uselang=en&limit=10&search={Uri.EscapeDataString(name)}", ct);
+        var ids = (search?.RootElement.List("search") ?? []).Where(r => (r.Get("match")?.Text("text") ?? r.Text("label")) is { } found && EventKey(found) == EventKey(name))
+            .Select(r => r.Text("id")).OfType<string>().ToList();
+        if (ids.Count == 0) return [];
+        using var doc = await AskAsync("Wikidata", $"https://www.wikidata.org/w/api.php?format=json&action=wbgetentities&props=claims&ids={string.Join("%7C", ids)}", ct);
+        var events = new List<(string, string?)>();
+        foreach (var id in ids)
+            if (doc?.RootElement.Get("entities")?.Get(id)?.Get("claims") is { } claims && Values(claims, "P31").Any(v => v.Text("id") == type)
+                && Values(claims, "P154").Select(v => v.GetString()).FirstOrDefault() is { } file)
+                events.Add((file, Values(claims, "P175").Select(v => v.Text("id")).FirstOrDefault()));
+        return events;
+    }
+
+    /// <summary>"From Zero", "From Zero Tour" and "From Zero World Tour 2024-25" are one tour.</summary>
+    private static string EventKey(string name) => TourWords().Replace(Names.Key(name), "") is { Length: > 0 } key ? key : Names.Key(name);
+
+    [GeneratedRegex(@"( (world )?tour)?( (19|20)\d\d( \d{2,4})?)?$")]
+    private static partial Regex TourWords();
+
+    // a claim's values, the preferred one first
+    private static IEnumerable<JsonElement> Values(JsonElement claims, string property) => claims.List(property)
+        .OrderBy(c => c.Text("rank") switch { "preferred" => 0, "normal" => 1, _ => 2 })
+        .Select(c => c.Get("mainsnak")?.Get("datavalue")?.Get("value")).OfType<JsonElement>();
+
+    // only one that's nobody's: there's no place on a ticket for a credit
+    private async Task<PictureLink?> FreeLogoAsync(string file, CancellationToken ct)
+    {
+        using var doc = await AskAsync(Site, $"{Commons}&titles={Uri.EscapeDataString($"File:{file}")}&iiurlwidth=1280{ImageInfo}", ct);
+        return Files(doc).Where(f => f.Free).Select(f => f.Link).FirstOrDefault();
     }
 
     /// <summary>
@@ -191,7 +246,7 @@ public partial class WikimediaClient(HttpClient http, IOptions<LookupOptions> op
             .DistinctBy(p => p.Link.Url).ToList();
     }
 
-    private sealed record CommonsFile(string Title, bool IsPhoto, bool Wide, PictureLink Link);
+    private sealed record CommonsFile(string Title, bool IsPhoto, bool Wide, bool Free, PictureLink Link);
 
     private static List<CommonsFile> Files(JsonDocument? doc)
     {
@@ -208,6 +263,7 @@ public partial class WikimediaClient(HttpClient http, IOptions<LookupOptions> op
                 && DateOnly.TryParseExact(m.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateOnly?)null;
             var credit = string.Join(", ", new[] { Meta("Artist"), Meta("LicenseShortName") }.Where(x => !string.IsNullOrEmpty(x)));
             files.Add((int.TryParse(page.Text("index"), out var i) ? i : 0, new(title, info.Text("mime") == "image/jpeg", w > h * 1.25 && w < h * 2.6,
+                Meta("LicenseShortName") is { } licence && (licence.StartsWith("Public domain", StringComparison.OrdinalIgnoreCase) || licence.StartsWith("CC0")),
                 new(url, Site, SizeInUrl().Replace(url, $"/{SmallWidth}px-"), taken, credit.Length == 0 ? null : credit.Length > 200 ? credit[..200] : credit, info.Text("descriptionurl")))));
         }
         return files.OrderBy(f => f.Index).Select(f => f.File).ToList();

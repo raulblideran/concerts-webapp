@@ -34,8 +34,8 @@
 
     function textHtml(row) {
         const heads = Gigs.headliners(row);
-        // one headliner with a logo: that's the title
-        const logo = !row.name && !Gigs.isFestival(row) && heads.length === 1 ? Gigs.logo(heads[0].band) : "";
+        // one headliner, or a festival, with a logo: that's the title
+        const logo = Gigs.logo(Gigs.titled(row));
         const long = row.title.length > 34 ? " is-longest" : row.title.length > 16 ? " is-long" : "";
         const upcoming = row.list === "upcoming";
         const [figure, words] = upcoming ? Gigs.countdown(row) : [];

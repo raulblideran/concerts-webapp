@@ -251,7 +251,7 @@ public static class Bodies
     }
 }
 
-/// <summary>Wakes BandLookupWorker when a save has added bands.</summary>
+/// <summary>Wakes BandLookupWorker when a save has added a band, a tour or a festival.</summary>
 public class BandLookupSignal
 {
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -260,7 +260,7 @@ public class BandLookupSignal
 }
 
 /// <summary>
-/// Looks up the bands that haven't been yet: at startup, right after a save adds some, and every hour for the ones
+/// Looks up the bands, and the logos of tours and festivals, that haven't been yet: at startup, right after a save adds some, and every hour for the ones
 /// whose site wasn't answering.
 /// </summary>
 public class BandLookupWorker(IServiceScopeFactory scopes, BandLookupSignal signal, IOptions<LookupOptions> options, ILogger<BandLookupWorker> logger) : BackgroundService
@@ -304,5 +304,8 @@ public class BandLookupWorker(IServiceScopeFactory scopes, BandLookupSignal sign
             catch (DbUpdateException e) { logger.LogInformation("{Band} changed while it was being looked up ({Message})", band.Name, e.Message); }
             await Task.Delay(BetweenBands, stop);
         }
+        using var events = scopes.CreateScope();
+        var logos = events.ServiceProvider.GetRequiredService<EventLogos>();
+        foreach (var e in await logos.WaitingAsync(stop)) await logos.LookUpAsync(e, stop);
     }
 }

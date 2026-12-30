@@ -358,6 +358,121 @@ public class BandPictureTests(EditorApp app) : IClassFixture<EditorApp>
     }
 }
 
+/// <summary>The logos of tours and festivals.</summary>
+public class EventLogoTests(EditorApp app) : IClassFixture<EditorApp>
+{
+    private const string Wikidata = "https://www.wikidata.org/w/api.php?format=json&action=";
+    private const string Commons = "https://commons.wikimedia.org/w/api.php?format=json&action=query&titles=File%3A";
+    private const string Tour = "Q1573906", Festival = "Q868557", Film = "Q11424";
+
+    private void WikidataFinds(string name, params (string Id, string Label, string Type, string? Logo, string? By)[] found)
+    {
+        app.Web.Json($"{Wikidata}wbsearchentities&type=item&language=en&uselang=en&limit=10&search={Uri.EscapeDataString(name)}",
+            JsonSerializer.Serialize(new { search = found.Select(f => new { id = f.Id, label = f.Label, match = new { type = "label", text = f.Label } }) }));
+        static object[] Claim(object? value) => value is null ? [] : [new { rank = "normal", mainsnak = new { datavalue = new { value } } }];
+        app.Web.Json($"{Wikidata}wbgetentities&props=claims&ids={found[0].Id}", JsonSerializer.Serialize(new
+        {
+            entities = found.ToDictionary(f => f.Id, f => new { claims = new { P31 = Claim(new { id = f.Type }), P154 = Claim(f.Logo), P175 = Claim(f.By is null ? null : new { id = f.By }) } }),
+        }));
+    }
+
+    private void CommonsHas(string file, string licence = "Public domain")
+    {
+        var url = $"https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/{file}/1280px-{file}.png";
+        app.Web.Json($"{Commons}{file}", JsonSerializer.Serialize(new
+        {
+            query = new { pages = new Dictionary<string, object> { ["1"] = new { title = $"File:{file}", imageinfo = new[] { new { width = 400, height = 100, mime = "image/svg+xml", thumburl = url, extmetadata = new { LicenseShortName = new { value = licence } } } } } } },
+        }));
+        app.Web.Picture(url, TestPictures.Png(100, 60, margin: 10));
+    }
+
+    private async Task<JsonElement> LookUpAsync(JsonElement concert)
+    {
+        using var scope = app.Services.CreateScope();
+        var logos = scope.ServiceProvider.GetRequiredService<EventLogos>();
+        foreach (var e in await logos.WaitingAsync()) await logos.LookUpAsync(e);
+        return await app.CreateClient().GetFromJsonAsync<JsonElement>($"/api/concerts/{concert.Id()}");
+    }
+
+    private Task<JsonElement> AddFestivalAsync(string name, int year = 2024) =>
+        app.AddAsync(new { kind = "Festival", festival = name, year, acts = new[] { new { band = "Somebody", role = "Headliner" } } });
+
+    private Task<JsonElement> AddTourAsync(string name, string band) =>
+        app.AddAsync(new { kind = "Concert", tour = name, year = 2024, acts = new[] { new { band, role = "Headliner" } } });
+
+    [Fact]
+    public async Task A_festival_gets_its_logo_and_not_a_films_of_the_same_name()
+    {
+        WikidataFinds("Loud Field", ("Q900", "Loud Field", Film, "Film.svg", null), ("Q901", "Loud Field", Festival, "LoudField.svg", null), ("Q902", "Loud Field Bridge", Festival, "Bridge.svg", null));
+        CommonsHas("Film.svg");
+        CommonsHas("LoudField.svg");
+        var c = await LookUpAsync(await AddFestivalAsync("Loud Field"));
+        var link = c.GetProperty("festival").Str("logoUrl")!;
+        var resp = await app.CreateClient().GetAsync(link);
+        Assert.Equal((HttpStatusCode.OK, "image/webp"), (resp.StatusCode, resp.Content.Headers.ContentType?.MediaType));
+        Assert.Contains("immutable", resp.Headers.CacheControl?.ToString());
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("Film.svg"));
+        // the next year has it at once
+        Assert.Equal(link, (await AddFestivalAsync("Loud Field", 2025)).GetProperty("festival").Str("logoUrl"));
+    }
+
+    [Fact]
+    public async Task A_tours_logo_has_to_be_that_bands_and_free_to_use()
+    {
+        app.Web.Json($"{Wikidata}wbgetentities&props=claims%7Clabels&languages=en&ids=Q910", """{"entities":{"Q910":{"labels":{"en":{"value":"The Right Band"}},"claims":{}}}}""");
+        foreach (var (name, file, licence) in new[] { ("Round Again", "Round.svg", "Public domain"), ("Once More", "More.svg", "CC BY-SA 4.0") })
+        {
+            WikidataFinds(name, ("Q92" + name.Length, $"{name} World Tour", Tour, file, "Q910"));
+            CommonsHas(file, licence);
+        }
+        Assert.NotNull((await LookUpAsync(await AddTourAsync("Round Again", "The Right Band"))).GetProperty("tour").Str("logoUrl"));
+        Assert.Null((await LookUpAsync(await AddTourAsync("Round Again", "Another Band"))).GetProperty("tour").Str("logoUrl"));
+        Assert.Null((await LookUpAsync(await AddTourAsync("Once More", "The Right Band"))).GetProperty("tour").Str("logoUrl"));
+    }
+
+    [Fact]
+    public async Task Your_own_logo_stays_and_so_does_having_none()
+    {
+        WikidataFinds("Quiet Field", ("Q930", "Quiet Field", Festival, "Quiet.svg", null));
+        CommonsHas("Quiet.svg");
+        var c = await AddFestivalAsync("Quiet Field");
+        var address = $"/api/festivals/{c.GetProperty("festival").Id()}/logo";
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync(address)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().PutAsync(address, new ByteArrayContent(TestPictures.Png(9, 9)))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().DeleteAsync(address)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Editor.PutAsync(address, new StringContent("<svg/>"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Editor.PutAsync("/api/tours/99999/logo", new ByteArrayContent(TestPictures.Png(9, 9)))).StatusCode);
+
+        var put = await app.Editor.PutAsync(address, new ByteArrayContent(TestPictures.Png(80, 40, margin: 5)));
+        var mine = (await put.Content.ReadFromJsonAsync<JsonElement>()).Str("logoUrl");
+        Assert.Equal(mine, (await LookUpAsync(c)).GetProperty("festival").Str("logoUrl"));
+
+        Assert.Null((await (await app.Editor.DeleteAsync(address)).Content.ReadFromJsonAsync<JsonElement>()).Str("logoUrl"));
+        Assert.Null((await LookUpAsync(c)).GetProperty("festival").Str("logoUrl"));
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("Quiet"));
+    }
+
+    [Fact]
+    public async Task A_logo_goes_with_the_last_concert_of_its_festival()
+    {
+        var c = await AddFestivalAsync("Last Field");
+        var id = c.GetProperty("festival").Id();
+        await app.Editor.PutAsync($"/api/festivals/{id}/logo", new ByteArrayContent(TestPictures.Png(80, 40, margin: 5)));
+        await app.Editor.DeleteAsync($"/api/concerts/{c.Id()}");
+        using var scope = app.Services.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<ConcertsDbContext>().EventLogos.AnyAsync(l => l.FestivalId == id));
+    }
+
+    [Fact]
+    public async Task A_site_that_is_down_is_asked_again_later()
+    {
+        app.Web.Status($"{Wikidata}wbsearchentities&type=item&language=en&uselang=en&limit=10&search=Busy%20Field", HttpStatusCode.TooManyRequests);
+        await LookUpAsync(await AddFestivalAsync("Busy Field"));
+        using var scope = app.Services.CreateScope();
+        Assert.Null((await scope.ServiceProvider.GetRequiredService<ConcertsDbContext>().Festivals.SingleAsync(f => f.Name == "Busy Field")).LogoLookedUpAt);
+    }
+}
+
 public class NoKeyApp : EditorApp
 {
     public override string SetlistFmKey => "";
@@ -391,6 +506,19 @@ public class SeedTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(["Guns N' Roses", "Ice Nine Kills", "Rival Sons", "Linkin Park"], await SeedData.AddPicturesAsync(db, meta));
         Assert.Empty(await SeedData.AddPicturesAsync(db, meta)); // they're yours now
         Assert.All(await db.BandImages.Where(i => i.Band.Name != "Creeper").ToListAsync(), i => Assert.Contains("CC BY", i.Credit));
+    }
+
+    [Fact]
+    public async Task The_first_tours_get_their_lettering_and_keep_yours()
+    {
+        await using var own = new TestApp();
+        own.CreateClient();
+        using var scope = own.Services.CreateScope();
+        var (db, logos) = (scope.ServiceProvider.GetRequiredService<ConcertsDbContext>(), scope.ServiceProvider.GetRequiredService<EventLogos>());
+        await SeedData.AddAsync(db, scope.ServiceProvider.GetRequiredService<ConcertWriter>());
+        await logos.SetOwnAsync(await db.Tours.FirstAsync(t => t.Name == "A Work Of Art"), TestPictures.Png(20, 20, margin: 2));
+        Assert.StartsWith("Because What You Want", Assert.Single(await SeedData.AddLogosAsync(db, logos)));
+        Assert.Empty(await SeedData.AddLogosAsync(db, logos));
     }
 
     [Fact]

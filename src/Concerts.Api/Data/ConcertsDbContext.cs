@@ -13,6 +13,7 @@ public class ConcertsDbContext(DbContextOptions<ConcertsDbContext> options)
     public DbSet<Venue> Venues => Set<Venue>();
     public DbSet<Tour> Tours => Set<Tour>();
     public DbSet<Festival> Festivals => Set<Festival>();
+    public DbSet<EventLogo> EventLogos => Set<EventLogo>();
     public DbSet<ConcertPoster> ConcertPosters => Set<ConcertPoster>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -91,6 +92,14 @@ public class ConcertsDbContext(DbContextOptions<ConcertsDbContext> options)
         });
 
         builder.Entity<Festival>(e => e.Property(f => f.Name).HasMaxLength(300));
+
+        builder.Entity<EventLogo>(e =>
+        {
+            e.Property(l => l.ContentType).HasMaxLength(40);
+            e.Property(l => l.SourceUrl).HasMaxLength(1000);
+            e.HasOne(l => l.Tour).WithOne().HasForeignKey<EventLogo>(l => l.TourId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(l => l.Festival).WithOne().HasForeignKey<EventLogo>(l => l.FestivalId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         builder.Entity<ConcertPoster>(e =>
         {

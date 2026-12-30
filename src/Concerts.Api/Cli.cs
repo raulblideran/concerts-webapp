@@ -10,7 +10,8 @@ namespace Concerts.Api;
 /// <summary>
 ///   create-user &lt;username&gt; [--role Admin|Editor]     (password read from stdin / prompt)
 ///   seed                         add the first concerts (Import/seed.json) that aren't there, and look their bands up
-///   lookup-bands [--all]         look up the bands that haven't been yet, or every band again for newer pictures
+///   lookup-bands [--all]         look up the bands (and tours' and festivals' logos) that haven't been yet, or every
+///                                band again for newer pictures
 /// </summary>
 public static class Cli
 {
@@ -44,6 +45,8 @@ public static class Cli
         foreach (var c in there) Console.WriteLine($"  = already there: {c.Title()}, {c.Date:dd/MM/yyyy}");
         var pictured = await SeedData.AddPicturesAsync(sp.GetRequiredService<ConcertsDbContext>(), sp.GetRequiredService<BandMetadataService>());
         if (pictured.Count > 0) Console.WriteLine($"  Pictures picked by hand: {string.Join(", ", pictured)}");
+        var logos = await SeedData.AddLogosAsync(sp.GetRequiredService<ConcertsDbContext>(), sp.GetRequiredService<EventLogos>());
+        if (logos.Count > 0) Console.WriteLine($"  Logos: {string.Join(", ", logos)}");
         return await LookUpBandsAsync(sp);
     }
 
@@ -76,6 +79,12 @@ public static class Cli
                 failed++;
                 Console.WriteLine($"  {band.Name}: a site isn't answering; the app tries again every hour");
             }
+        }
+        var logos = sp.GetRequiredService<EventLogos>();
+        foreach (var e in await logos.WaitingAsync())
+        {
+            if (!await logos.LookUpAsync(e)) failed++;
+            Console.WriteLine($"  {e.Name}: {(e.LogoLookedUpAt is null ? "a site isn't answering; the app tries again every hour" : e.LogoUpdatedAt is null ? "no logo found; add one in the concert's form" : "logo")}");
         }
         return failed == 0 ? 0 : 1;
     }

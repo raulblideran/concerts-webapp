@@ -3,7 +3,16 @@ using Concerts.Api.Data;
 
 namespace Concerts.Api.Contracts;
 
-public record NamedDto(int Id, string Name);
+/// <summary>A tour or a festival.</summary>
+public record EventDto(int Id, string Name, string? LogoUrl)
+{
+    public static EventDto? From(Tour? t) => t is null ? null : From(t, "tours");
+    public static EventDto? From(Festival? f) => f is null ? null : From(f, "festivals");
+
+    // The version makes the link change with the logo, so browsers can keep it for good.
+    private static EventDto From(IHasLogo e, string kind) =>
+        new(e.Id, e.Name, e.LogoUpdatedAt is { } at ? $"/api/{kind}/{e.Id}/logo?v={at.Ticks}" : null);
+}
 
 public record ConcertDto(
     int Id,
@@ -16,8 +25,8 @@ public record ConcertDto(
     DateOnly? EndDate,
     bool Upcoming,
     VenueDto? Venue,
-    NamedDto? Tour,
-    NamedDto? Festival,
+    EventDto? Tour,
+    EventDto? Festival,
     decimal? TicketPrice,
     string Currency,
     decimal? Rating,
@@ -32,8 +41,7 @@ public record ConcertDto(
     public static ConcertDto From(Concert c) => new(
         c.Id, c.Kind, c.Title(), c.Name, c.Year, c.Date, c.EndDate, c.IsUpcoming(UkTime.Today()),
         c.Venue is null ? null : VenueDto.From(c.Venue),
-        c.Tour is null ? null : new(c.Tour.Id, c.Tour.Name),
-        c.Festival is null ? null : new(c.Festival.Id, c.Festival.Name),
+        EventDto.From(c.Tour), EventDto.From(c.Festival),
         c.TicketPrice, c.Currency, c.Rating, c.Companions, c.Notes,
         c.PosterUpdatedAt is { } at ? $"/api/concerts/{c.Id}/poster?v={at.Ticks}" : null,
         c.Acts.OrderBy(a => a.Order).ThenBy(a => a.Id).Select(ActDto.From).ToList(),

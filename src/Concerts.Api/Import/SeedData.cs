@@ -50,6 +50,29 @@ public static class SeedData
         return got.Distinct().ToList();
     }
 
+    // Neither tour's lettering is on Wikidata, so it's cut from the tour's own poster (Import/logos)
+    private static readonly (string Tour, string File)[] TourLogos =
+    [
+        ("Because What You Want & What You Get Are Two Completely Different Things", "because-what-you-want.webp"),
+        ("A Work Of Art", "a-work-of-art.webp"),
+    ];
+
+    /// <summary>The first tours' logos, for the ones without. Returns the tours that got one.</summary>
+    public static async Task<List<string>> AddLogosAsync(ConcertsDbContext db, EventLogos logos, CancellationToken ct = default)
+    {
+        var got = new List<string>();
+        var tours = await db.Tours.Where(t => t.LogoUpdatedAt == null).ToListAsync(ct);
+        foreach (var (name, file) in TourLogos)
+        {
+            if (tours.FirstOrDefault(t => Names.Same(t.Name, name)) is not { } tour) continue;
+            using var stream = typeof(SeedData).Assembly.GetManifestResourceStream($"logos/{file}") ?? throw new InvalidOperationException($"{file} isn't in the build.");
+            using var picture = new MemoryStream();
+            await stream.CopyToAsync(picture, ct);
+            if (await logos.SetOwnAsync(tour, picture.ToArray(), ct)) got.Add(tour.Name);
+        }
+        return got;
+    }
+
     /// <summary>Adds the ones that aren't there: the same day with the same headliner is the same concert.</summary>
     public static async Task<(List<Concert> Added, List<Concert> AlreadyThere)> AddAsync(ConcertsDbContext db, ConcertWriter writer, CancellationToken ct = default)
     {

@@ -35,12 +35,9 @@
 
     // ---------- the line-up ----------
 
-    // The headliner whose logo is the ticket's title, so the line-up only needs the guests. A festival, a night with a
+    // The headliner the ticket's title already names, so the line-up only needs the guests. A festival, a night with a
     // name of its own or one with two headliners lists everyone.
-    const titled = (row) => {
-        const heads = Gigs.headliners(row);
-        return !Gigs.isFestival(row) && heads.length === 1 && row.title === heads[0].band.name ? heads[0] : null;
-    };
+    const titled = (row) => (!Gigs.isFestival(row) && Gigs.titled(row) ? Gigs.headliners(row)[0] : null);
 
     function actHtml(act) {
         return `
@@ -243,9 +240,12 @@
         const size = row.title.length > 48 ? " is-very-long" : row.title.length > 24 ? " is-long" : "";
         const heads = Gigs.headliners(row);
         const top = titled(row);
-        const mark = top && Gigs.logo(top.band);
+        const mark = Gigs.logo(Gigs.titled(row));
         // a name of its own ("Birthday gig") or a festival's: a line under it then says who it was
         const under = row.name && !Gigs.isFestival(row) && heads.length ? Gigs.listText(heads.map((a) => a.band.name)) : "";
+        // then the tour, or the festival when the title doesn't say it: its logo, or its name
+        const event = row.tour ?? (row.name ? row.festival : null);
+        const eventMark = Gigs.logo(event);
 
         scroll.innerHTML = `
         <div class="ticket">
@@ -254,8 +254,9 @@
                 <header class="ticket-front">
                     ${row.posterUrl ? `<a class="ticket-poster" href="${esc(row.posterUrl)}" target="_blank" rel="noopener" title="See it full size"><img src="${esc(row.posterUrl)}" alt="Your poster or ticket"></a>` : ""}
                     <div class="ticket-bill">
-                        <h2 class="modal-title${mark ? " has-logo" : size}" id="modalTitle">${top ? `<a href="${Gigs.bandUrl(top.band.id)}">${mark || esc(row.title)}</a>` : esc(row.title)}</h2>
-                        ${[under, row.tour?.name].filter(Boolean).map((t) => `<p class="modal-tour">${esc(t)}</p>`).join("")}
+                        <h2 class="modal-title${mark ? " has-logo" : size}" id="modalTitle">${top ? `<a href="${Gigs.bandUrl(top.band.id)}">${mark || esc(row.title)}</a>` : mark || esc(row.title)}</h2>
+                        ${under ? `<p class="modal-tour">${esc(under)}</p>` : ""}
+                        ${event ? `<p class="modal-tour${eventMark ? " has-logo" : ""}">${eventMark || esc(event.name)}</p>` : ""}
                         ${top && (top.rating != null || top.notes) ? `<p class="ticket-lead">${Gigs.ratingHtml(top.rating, { what: top.band.name })}<span>${top.notes ? esc(top.notes) : "for their set"}</span></p>` : ""}
                     </div>
                 </header>

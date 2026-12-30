@@ -31,22 +31,26 @@ public class Venue : ITimestamped
 }
 
 /// <summary>A tour, by its headliner: two bands' tours can share a name.</summary>
-public class Tour : ITimestamped
+public class Tour : ITimestamped, IHasLogo
 {
     public int Id { get; set; }
     public required string Name { get; set; }
     public int? BandId { get; set; }
     public Band? Band { get; set; }
+    public DateTime? LogoUpdatedAt { get; set; }
+    public DateTime? LogoLookedUpAt { get; set; }
     public List<Concert> Concerts { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
 
 /// <summary>A festival, whichever year: "Download Festival". Each year you went is a Concert.</summary>
-public class Festival : ITimestamped
+public class Festival : ITimestamped, IHasLogo
 {
     public int Id { get; set; }
     public required string Name { get; set; }
+    public DateTime? LogoUpdatedAt { get; set; }
+    public DateTime? LogoLookedUpAt { get; set; }
     public List<Concert> Concerts { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

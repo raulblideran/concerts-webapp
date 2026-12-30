@@ -111,7 +111,7 @@ public static class ConcertsEndpoints
         if (c.Id == 0) db.Concerts.Add(c);
         await db.SaveChangesAsync(ct);
         await writer.RemoveUnusedAsync(ct);
-        if (c.Acts.Any(a => a.Band.SyncedAt is null)) lookups.Wake();
+        if (c.Acts.Any(a => a.Band.SyncedAt is null) || c.Tour is { LogoLookedUpAt: null } || c.Festival is { LogoLookedUpAt: null }) lookups.Wake();
         return null;
     }
 
