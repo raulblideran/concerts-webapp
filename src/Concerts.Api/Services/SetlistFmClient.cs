@@ -46,6 +46,32 @@ public class SetlistFmClient(HttpClient http, IOptions<LookupOptions> options, I
     }
 
     /// <summary>
+    /// Who setlist.fm has by about that name, for what no band list knows ("Avatar the Last Airbender in Concert"). It
+    /// wants every word to match, so they're dropped from the end until some do.
+    /// </summary>
+    public async Task<List<string>> NamedLikeAsync(string typed, int tries, CancellationToken ct = default)
+    {
+        foreach (var name in Names.Shorter(typed).Take(tries))
+        {
+            using var doc = await GetAsync($"rest/1.0/search/artists?artistName={Uri.EscapeDataString(name)}&sort=relevance&p=1", Day, ct);
+            var found = doc is null ? [] : doc.RootElement.List("artist").Select(a => a.Text("name")).OfType<string>().Where(n => Names.Suits(name, n)).DistinctBy(Names.Key).Take(5).ToList();
+            if (found.Count > 0) return found;
+        }
+        return [];
+    }
+
+    /// <summary>
+    /// Those of them with a night to pick: setlist.fm keeps artists nobody has added a show for, often under nearly the same name.
+    /// </summary>
+    public async Task<List<string>> PlayedLikeAsync(string typed, CancellationToken ct = default)
+    {
+        var played = new List<string>();
+        foreach (var name in (await NamedLikeAsync(typed, 4, ct)).Where(n => !Names.Same(n, typed)).Take(3))
+            if ((await ShowsAsync(name, null, null, null, null, 1, ct)).Shows.Count > 0) played.Add(name);
+        return played;
+    }
+
+    /// <summary>
     /// The tour the band's shows either side of a day were on, for a night nobody has named the tour of. Null unless
     /// both sides agree and are close: a one-off between two dates of a tour isn't part of it, so this is only offered.
     /// </summary>

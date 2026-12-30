@@ -17,9 +17,18 @@ public static class LookupEndpoints
         var lookup = app.MapGroup("/api/lookup").RequireAuthorization(Policies.Editor).RequireRateLimiting("lookup");
 
         // Names as you type. The bands the site already has are the page's own job.
-        lookup.MapGet("/bands", async (string? q, DeezerClient deezer, CancellationToken ct) =>
+        lookup.MapGet("/bands", async (string? q, DeezerClient deezer, SetlistFmClient setlists, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q) || q.Length > 100 ? Results.Ok(Array.Empty<object>())
-            : await Answer(async () => (await deezer.SearchAsync(q.Trim(), ct)).Where(a => Names.Suits(q, a.Name)).Select(a => new { a.Name, a.ThumbUrl, a.Fans })));
+            : await Answer(async () =>
+            {
+                var found = (await deezer.SearchAsync(q.Trim(), ct)).Where(a => Names.Suits(q, a.Name))
+                    .GroupBy(a => Names.Key(a.Name)).Select(g => g.MaxBy(a => a.Fans)!) // of several called that, the one people know
+                    .Select(a => new { a.Name, a.ThumbUrl, a.Fans }).ToList();
+                // film music and the like isn't a band to Deezer, but setlist.fm has its nights
+                if (found.Count == 0 && setlists.Enabled && q.Trim().Length >= 4)
+                    found.AddRange((await setlists.NamedLikeAsync(q, 3, ct)).Select(n => new { Name = n, ThumbUrl = (string?)null, Fans = 0 }));
+                return found;
+            }));
 
         lookup.MapGet("/venues", async (string? q, VenueLookup venues, CancellationToken ct) =>
             string.IsNullOrWhiteSpace(q) || q.Length > 200 ? Results.Ok(Array.Empty<object>())
@@ -31,7 +40,14 @@ public static class LookupEndpoints
             if (string.IsNullOrWhiteSpace(band) || year is < 1950 or > 2200) return Results.Problem("Which band, and which year?", statusCode: 400);
             if (!setlists.Enabled) return NoKey();
             var mbid = await MusicBrainzIdAsync(db, band, ct);
-            return await Answer(() => setlists.ShowsAsync(band.Trim(), mbid, year, city, country, Math.Clamp(page ?? 1, 1, 100), ct));
+            return await Answer(async () =>
+            {
+                var found = await setlists.ShowsAsync(band.Trim(), mbid, year, city, country, Math.Clamp(page ?? 1, 1, 100), ct);
+                // the form asks for one country first, and everywhere when that has nothing: who else it could be can wait until then
+                var narrowed = page > 1 || year is not null || !string.IsNullOrWhiteSpace(city) || !string.IsNullOrWhiteSpace(country);
+                return found.Shows.Count > 0 || found.Similar.Count > 0 || narrowed ? found
+                    : found with { Similar = await setlists.PlayedLikeAsync(band, ct) };
+            });
         });
 
         // The shows a band has coming up, the next one first ("Who are you going to see?")

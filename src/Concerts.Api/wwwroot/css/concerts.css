@@ -1170,9 +1170,24 @@
     text-shadow: 0 1px 10px var(--bg);
 }
 
+.ask-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 22px;
+}
+
 .ask .combo {
+    flex: 0 1 640px;
+}
+
+.ask-line .btn {
     flex: none;
-    width: min(100%, 640px);
+    margin-top: 17px;
+}
+
+/* the photo behind is taller than the question alone: nothing to scroll to */
+.concert-form.is-asking {
+    overflow: clip;
 }
 
 .ask-band {
@@ -1186,6 +1201,7 @@
     font-family: var(--font-display);
     font-weight: var(--display-weight);
     font-stretch: var(--display-stretch);
+    height: 76px; /* Firefox gives a box the font's own line height, which in some themes is far taller */
     font-size: 54px;
     line-height: 1.1;
     letter-spacing: var(--display-tracking);
@@ -1225,7 +1241,7 @@
 }
 
 /* another band is being picked: the last one's shows step aside */
-.ask .combo:has(.suggest:not(.hidden)) ~ .ask-found {
+.ask-line:has(.suggest:not(.hidden)) ~ .ask-found {
     display: none;
 }
 
@@ -1275,6 +1291,10 @@
     border-bottom-color: var(--accent);
     color: var(--ink);
     font-weight: 600;
+}
+
+[data-ask-results] > p:first-child:not(:last-child) {
+    margin: 0 0 16px;
 }
 
 .show-list {
@@ -1340,9 +1360,41 @@
     white-space: nowrap;
 }
 
-.ask .ask-similar {
-    margin: 4px 0 18px -10px;
-    overflow: visible;
+.ask-similar {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    margin: 0 0 20px;
+    padding: 0;
+    list-style: none;
+}
+
+.ask-similar .link {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+/* in sight however long the list is */
+.show-other {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-top: 6px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+}
+
+.show-other .show-date svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    transform: translateY(3px);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
 }
 
 .ask-foot:has([data-by-hand]:empty) {
@@ -2051,10 +2103,22 @@
         padding: 56px 18px 18px;
     }
     .ask-band {
+        height: 54px;
         font-size: 36px;
     }
     .is-asking .ticket-art {
         opacity: 0.45;
+    }
+    .ask-line {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 14px;
+    }
+    .ask .combo {
+        flex: none;
+    }
+    .ask-line .btn {
+        margin-top: 0;
     }
     .show-list button {
         grid-template-columns: 58px minmax(0, 1fr);

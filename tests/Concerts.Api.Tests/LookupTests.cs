@@ -197,6 +197,39 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
         Assert.Equal("Loud", answer.GetProperty("tour").GetString());
     }
 
+    [Fact]
+    public async Task Words_too_many_are_dropped_until_somebody_has_that_name()
+    {
+        app.Web.Json($"{Setlist}search/artists?artistName=puppet%20saga&", """{"total":3,"artist":[{"name":"Puppet Saga"},{"name":"Puppet Saga in Concert"},{"name":"Somebody Else"}]}""");
+        // of the two that fit, only one ever played
+        app.Web.Json($"{Setlist}search/setlists?artistName=Puppet%20Saga%20in%20Concert", $$"""{"total":1,"itemsPerPage":20,"setlist":[{{SetJson("p1", "Puppet Saga in Concert")}}]}""");
+        var shows = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/shows?band=Puppet%20Saga%20Orchestra");
+        Assert.Equal(["Puppet Saga in Concert"], shows.Items("similar").Select(n => n.GetString()));
+        // the form tries one country first: nobody else is suggested for that
+        var here = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/shows?band=Puppet%20Saga%20Orchestra&country=GB");
+        Assert.Empty(here.Items("similar"));
+        // and while it's being typed, when Deezer has nobody like it
+        app.Web.Json("https://api.deezer.com/search/artist", """{"data":[{"id":1,"name":"Somebody Popular","nb_fan":9999}]}""");
+        var bands = await app.Editor.GetFromJsonAsync<List<JsonElement>>("/api/lookup/bands?q=puppet%20saga%20orch");
+        Assert.Equal(["Puppet Saga", "Puppet Saga in Concert"], bands!.Select(b => b.Str("name")));
+    }
+
+    [Theory]
+    [InlineData("Avatar: The Last Airbender Orchestra", "avatar the last airbender orchestra|avatar the last airbender|avatar the last")]
+    [InlineData("Lord of the Rings in Concert", "lord of the rings in concert|lord of the rings")]
+    [InlineData("Avatar: The Last Airbender In Concert - The 20th Anniversary Tour", "avatar the last airbender in concert the 20th anniversary tour|avatar the last airbender the 20th|avatar the last airbender|avatar the last")]
+    [InlineData("Creeper", "creeper")]
+    [InlineData("Live", "live")]
+    public void A_name_is_shortened_word_by_word(string typed, string tries) => Assert.Equal(tries, string.Join('|', Names.Shorter(typed)));
+
+    [Fact]
+    public async Task Of_several_with_one_name_the_best_known_is_suggested()
+    {
+        app.Web.Json("https://api.deezer.com/search/artist?q=samename", """{"data":[{"id":1,"name":"Samename","nb_fan":3},{"id":2,"name":"SameName","nb_fan":900},{"id":3,"name":"Samename Two","nb_fan":5}]}""");
+        var bands = await app.Editor.GetFromJsonAsync<List<JsonElement>>("/api/lookup/bands?q=samename");
+        Assert.Equal(["SameName", "Samename Two"], bands!.Select(b => b.Str("name")));
+    }
+
     [Theory]
     [InlineData("holly", "Hollywood Vampires", true)]
     [InlineData("vampires holly", "Hollywood Vampires", true)]

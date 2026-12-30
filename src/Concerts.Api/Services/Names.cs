@@ -26,6 +26,22 @@ public static class Names
 
     public static bool Same(string a, string b) => Key(a) == Key(b);
 
+    private static readonly HashSet<string> Little = ["the", "a", "an", "of", "and", "in", "on", "at", "to", "for", "with"];
+    private static readonly HashSet<string> Extra = ["in", "concert", "live", "orchestra", "symphony", "philharmonic", "show", "tour", "anniversary", "experience"];
+
+    /// <summary>
+    /// What to search for in turn when a search wants every word to match: what was typed, that without the words a show
+    /// is sold with ("orchestra", "in concert"), and then without its last word, and the one before. Two words that say
+    /// something have to be left: "lord of the" would find anybody.
+    /// </summary>
+    public static IEnumerable<string> Shorter(string typed)
+    {
+        var words = Key(typed).Split(' ');
+        var tries = new List<string[]> { words, words.Where(w => !Extra.Contains(w)).ToArray() };
+        for (var n = tries[1].Length - 1; n >= 2; n--) tries.Add(tries[1][..n]);
+        return tries.Where((t, i) => i == 0 || (t.Count(w => !Little.Contains(w)) >= 2 && !Little.Contains(t[^1]))).Select(t => string.Join(' ', t)).Distinct();
+    }
+
     /// <summary>
     /// Whether a name could be what's being typed: each word starts one of its words, or it's a slip or two away. A
     /// search that has nothing better answers with whoever is popular.

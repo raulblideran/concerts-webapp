@@ -490,7 +490,10 @@
 
             <section class="ask hidden" data-ask>
                 <label class="ask-question" for="ask-${uid}" data-ask-question></label>
-                <input class="ask-band" id="ask-${uid}" data-ask-band maxlength="200" placeholder="Band or artist" enterkeyhint="search">
+                <div class="ask-line">
+                    <input class="ask-band" id="ask-${uid}" data-ask-band maxlength="200" placeholder="Band or artist" enterkeyhint="search">
+                    <button type="button" class="btn btn-primary" data-ask-go>Find</button>
+                </div>
                 <div class="ask-found hidden" data-ask-found>
                     <div class="ask-narrow">
                         ${home ? `<div class="ask-places" role="group" aria-label="Where"><button type="button" data-place="${esc(home.code)}" aria-pressed="true">${esc(home.name)}</button><button type="button" data-place="" aria-pressed="false">Everywhere</button></div>` : ""}
@@ -979,7 +982,7 @@
 
         const ask = d.$("[data-ask]"), askBand = d.$("[data-ask-band]"), results = d.$("[data-ask-results]");
         const askYear = d.$("[data-ask-year]"), askCity = d.$("[data-ask-city]");
-        let shows = [], similar = [], asked = 0, place = home?.code ?? "", askThumb = null;
+        let shows = [], similar = [], typedName = null, asked = 0, place = home?.code ?? "", askThumb = null;
         const askLead = () => (askBand.value.trim() ? { name: askBand.value.trim(), photo: askThumb && same(askThumb.for, askBand.value) ? askThumb.url : null } : null);
         // what's been played is on setlist.fm, and what's coming up on Ticketmaster; each needs the site to have its key
         const PLAYED = { name: "setlist.fm", site: "https://www.setlist.fm/", path: "shows", more: "Show earlier ones", on: false };
@@ -1016,7 +1019,12 @@
             d.$("[data-ask-why]").textContent = words;
             d.$("[data-by-hand]").textContent = button;
         };
-        const askFirst = () => (isNew ? (source.on ? askWhy("Next, you pick the night from their shows, or", "fill it in yourself") : askWhy("", "Fill it in yourself")) : askWhy("", "Back to the form"));
+        function askFirst() {
+            d.$("[data-ask-go]").textContent = source.on ? "Find" : "Next";
+            if (!isNew) askWhy("", "Back to the form");
+            else if (source.on) askWhy("Next, you pick the night from their shows, or", "fill it in yourself");
+            else askWhy("", "Fill it in yourself");
+        }
 
         combo(askBand, {
             own: bandItems,
@@ -1026,10 +1034,20 @@
                 chosenBand();
             },
         });
-        askBand.addEventListener("input", () => fit(askBand, 20));
+        askBand.addEventListener("input", () => {
+            fit(askBand, 20);
+            asked++; // somebody else, then: the last one's shows go, and so does an answer still on its way
+            d.$("[data-ask-found]").classList.add("hidden");
+            askFirst();
+        });
         askBand.addEventListener("entered", () => askBand.value.trim() && chosenBand());
-        async function chosenBand() {
+        d.$("[data-ask-go]").onclick = () => (askBand.value.trim() ? chosenBand() : askBand.focus());
+        // the list of bands closes when the box is left, and what's under it moves up: not before the click has landed
+        ask.addEventListener("mousedown", (e) => e.target.closest("button") && e.preventDefault());
+        async function chosenBand(insteadOf = null) {
             const name = askBand.value.trim();
+            typedName = insteadOf;
+            askBand.blur();
             redrawTicket();
             if (!askLead().photo && !knownBand(name)?.photoUrl)
                 moreBands(name).then((l) => l.find((x) => same(x.label, name)), () => null).then((hit) => {
@@ -1078,23 +1096,30 @@
                     setPlace(""); // nothing there: everywhere, then
                     return findShows();
                 }
+                // nobody by exactly that name, and only one that's close: theirs, without asking (once: they may have none either)
+                if (!shows.length && similar.length === 1 && !typedName && !askYear.value && !askCity.value) {
+                    askBand.value = similar[0];
+                    return chosenBand(band);
+                }
                 drawShows(!!found?.more, page);
             } catch (e) {
                 if (mine === asked) results.innerHTML = `<p class="status-bad">${esc(e.message)}</p>`;
             }
         }
+        const OTHER_NIGHT = `<li class="show-other"><button type="button" data-fill><span class="show-date">${icon("M10 4v12M4 10h12")}</span><span class="show-where"><strong>My night isn't here</strong> <span>Fill in the date and venue yourself</span></span></button></li>`;
         const seenAlready = (s) => all.find((r) => r !== row && r.acts.some((a) => same(a.band.name, s.band) && (a.day ?? r.date) === s.date));
         function drawShows(more, page) {
-            askWhy(shows.length ? "Not there?" : "", isNew ? "Fill it in yourself" : "Back to the form");
+            askWhy("", isNew ? "" : "Back to the form");
             if (!shows.length) return drawNothing();
             const today = Gigs.today();
             let year = null;
-            results.innerHTML = `<ul class="show-list">${shows.map((s, i) => {
+            results.innerHTML = `${typedName ? `<p>${source.name} has “${esc(typedName)}” as this:</p>` : ""}<ul class="show-list">${shows.map((s, i) => {
                 const head = s.date.slice(0, 4) !== year ? `<li class="show-year">${(year = s.date.slice(0, 4))}</li>` : "";
                 const mine = seenAlready(s), note = mine ? "In your diary" : s.festival ?? s.tour ?? (source === PLAYED && s.date >= today ? "Coming up" : "");
                 return `${head}<li><button type="button" data-i="${i}"${mine ? ' class="is-mine"' : ""}><span class="show-date">${esc(Gigs.shortDate(s.date).replace(/ \d{4}$/, ""))}</span><span class="show-where"><strong>${esc(s.venue ?? "Venue not known")}</strong> <span>${esc([s.city, place ? "" : s.country].filter(Boolean).join(", "))}</span></span><span class="show-tour">${esc(note)}</span></button></li>`;
-            }).join("")}</ul>${more ? `<button type="button" class="link" data-more>${source.more}</button>` : ""}<p class="setlist-credit">From <a class="link" href="${source.site}" target="_blank" rel="noopener">${source.name}</a></p>`;
+            }).join("")}${isNew ? OTHER_NIGHT : ""}</ul>${more ? `<button type="button" class="link" data-more>${source.more}</button>` : ""}<p class="setlist-credit">From <a class="link" href="${source.site}" target="_blank" rel="noopener">${source.name}</a></p>`;
             results.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => useShow(shows[Number(b.dataset.i)])));
+            results.querySelector("[data-fill]")?.addEventListener("click", byHand);
             results.querySelector("[data-more]")?.addEventListener("click", (e) => {
                 e.target.textContent = "Looking…";
                 findShows(page + 1);
@@ -1104,12 +1129,12 @@
         // not under that name, or not at all: plenty of nights aren't on there, so typing it in is the way on
         function drawNothing() {
             const narrowed = askYear.value || askCity.value || place;
-            askWhy("", "");
+            askWhy("", isNew ? "" : "Back to the form");
             results.innerHTML = `
-                <p>${source.name} has nothing ${source === COMING ? "on sale " : ""}for ${esc(askBand.value.trim())}${narrowed ? " there or then" : source === COMING ? " right now" : ""}.${similar.length ? " Did you mean one of these?" : narrowed ? " Try Everywhere, or another year." : ""}</p>
-                ${similar.length ? `<ul class="pick-list ask-similar">${similar.map((name) => `<li><button type="button" data-similar="${esc(name)}"><strong>${esc(name)}</strong></button></li>`).join("")}</ul>` : ""}
-                <button type="button" class="btn btn-primary" data-fill>${isNew ? "Fill it in yourself" : "Back to the form"}</button>`;
-            results.querySelector("[data-fill]").onclick = byHand;
+                <p>${source.name} has nothing ${source === COMING ? "on sale " : ""}for ${esc(askBand.value.trim())}${narrowed ? " there or then" : source === COMING ? " right now" : ""}.${similar.length ? " Did you mean:" : narrowed ? " Try Everywhere, or another year." : ""}</p>
+                ${similar.length ? `<ul class="ask-similar">${similar.map((name) => `<li><button type="button" class="link" data-similar="${esc(name)}">${esc(name)}</button></li>`).join("")}</ul>` : ""}
+                ${isNew ? `<ul class="show-list">${OTHER_NIGHT.replace("My night isn't here", "Add it anyway")}</ul>` : ""}`;
+            results.querySelector("[data-fill]")?.addEventListener("click", byHand);
             results.querySelectorAll("[data-similar]").forEach((b) => (b.onclick = () => {
                 askBand.value = b.dataset.similar;
                 chosenBand();
@@ -1119,6 +1144,7 @@
         // the ticket, with whoever was typed already on it
         function byHand() {
             const band = askLead();
+            askBand.blur();
             if (band && isNew) {
                 const first = acts().find((a) => a.role === "Headliner") ?? acts()[0];
                 if (!first.name || first.fromAsk) {
