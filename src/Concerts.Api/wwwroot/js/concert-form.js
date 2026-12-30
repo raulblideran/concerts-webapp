@@ -195,7 +195,8 @@
             onPick?.(item);
         }
         input.addEventListener("input", show);
-        input.addEventListener("focus", () => !input.value.trim() && show());
+        // on a click, not on focus: the form puts the cursor in the first box as it opens, and a list there covers the rest
+        input.addEventListener("click", () => !input.value.trim() && list.classList.contains("hidden") && show());
         input.addEventListener("blur", hide);
         input.addEventListener("keydown", (e) => {
             const open = !list.classList.contains("hidden");
