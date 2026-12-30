@@ -7,7 +7,7 @@
 #   ./dev.sh ef <args>            dotnet ef <args> against src/Concerts.Api   (e.g. ./dev.sh ef migrations add Foo)
 #   ./dev.sh seed                 add the first concerts (Import/seed.json); again only adds what's missing
 #   ./dev.sh create-user <name> [--role Admin|Editor]
-#   ./dev.sh lookup-bands         look up the bands that haven't been yet
+#   ./dev.sh lookup-bands [--all] look up the bands that haven't been yet, or every band again for newer pictures
 #   ./dev.sh dotnet <args>        any dotnet command
 #   ./dev.sh rebuild              rebuild the dev image
 #   ./dev.sh down                 remove pod + containers (keeps volumes: DB and NuGet cache)
@@ -93,7 +93,7 @@ case "$cmd" in
     ef)           in_dev dotnet ef "$@" --project src/Concerts.Api ;;
     seed)         in_dev dotnet run --project src/Concerts.Api -- seed ;;
     create-user)  in_dev dotnet run --project src/Concerts.Api -- create-user "$@" ;;
-    lookup-bands) in_dev dotnet run --project src/Concerts.Api -- lookup-bands ;;
+    lookup-bands) in_dev dotnet run --project src/Concerts.Api -- lookup-bands "$@" ;;
     dotnet)       in_dev dotnet "$@" ;;
     rebuild)      ensure_image --force ;;
     down)

@@ -4,16 +4,13 @@ using Microsoft.Extensions.Options;
 
 namespace Concerts.Api.Services;
 
-/// <summary>What TheAudioDB knows about a band. Links to pictures are its own; BandMetadataService keeps copies.</summary>
+/// <summary>
+/// What TheAudioDB knows about a band. Links to pictures are its own; BandMetadataService keeps copies. The photo
+/// and logo their page leads with come first; wide pictures are oldest first.
+/// </summary>
 public record AudioDbArtist(
     string Id, string Name, string? Genre, string? Country, int? FormedYear, string? Bio, string? Website,
-    string? MusicBrainzId, List<string> Photos, List<string> Logos, List<string> Arts)
-{
-    // the first photo and logo are the ones their page leads with; the last wide picture is the newest shoot
-    public string? PhotoUrl => Photos.FirstOrDefault();
-    public string? LogoUrl => Logos.FirstOrDefault();
-    public string? ArtUrl => Arts.LastOrDefault();
-}
+    string? MusicBrainzId, List<string> Photos, List<string> Logos, List<string> Arts);
 
 /// <summary>theaudiodb.com: a band's genre, home, biography, logo and pictures.</summary>
 public class AudioDbClient(HttpClient http, IOptions<LookupOptions> options)
@@ -53,7 +50,7 @@ public class AudioDbClient(HttpClient http, IOptions<LookupOptions> options)
             Contracts.Links.Error(website, "") is null ? website : null,
             Guid.TryParse(a.Text("strMusicBrainzID"), out var mbid) ? mbid.ToString() : null,
             Links(a, "strArtistThumb"),
-            Links(a, "strArtistLogo", "strArtistClearart"),
+            Links(a, "strArtistLogo"),
             Links(a, "strArtistWideThumb", "strArtistFanart", "strArtistFanart2", "strArtistFanart3", "strArtistFanart4"));
     }
 
@@ -63,21 +60,29 @@ public class AudioDbClient(HttpClient http, IOptions<LookupOptions> options)
 /// <summary>A band Deezer has, for the form's suggestions.</summary>
 public record DeezerArtist(string Name, string? PictureUrl, string? ThumbUrl, int Fans);
 
-/// <summary>deezer.com: names as you type, and a photo of bands too new or small for TheAudioDB.</summary>
+/// <summary>deezer.com: names as you type, and a photo of nearly every band.</summary>
 public class DeezerClient(HttpClient http)
 {
+    /// <summary>By its Deezer id when that's known, else by its exact name.</summary>
+    public async Task<DeezerArtist?> FindAsync(string name, string? id, CancellationToken ct = default)
+    {
+        if (id is null) return (await SearchAsync(name, ct)).FirstOrDefault(a => Names.Same(a.Name, name));
+        using var doc = await http.GetJsonAsync("Deezer", $"artist/{Uri.EscapeDataString(id)}", ct);
+        return doc is null || doc.RootElement.Get("error") is not null ? null : Parse(doc.RootElement);
+    }
+
     public async Task<List<DeezerArtist>> SearchAsync(string query, CancellationToken ct = default)
     {
         using var doc = await http.GetJsonAsync("Deezer", $"search/artist?q={Uri.EscapeDataString(query)}&limit=8", ct);
         if (doc is null) return [];
         // Deezer answers 200 even when it's refusing
         if (doc.RootElement.Get("error") is { } error) throw new LookupUnavailableException("Deezer", error.Text("message") ?? "refused");
-        return doc.RootElement.List("data")
-            .Where(a => a.Text("name") is not null)
-            .Select(a => new DeezerArtist(a.Text("name")!, Picture(a, "picture_xl"), Picture(a, "picture_medium"),
-                a.Get("nb_fan") is { ValueKind: JsonValueKind.Number } n && n.TryGetInt32(out var fans) ? fans : 0))
-            .ToList();
+        return doc.RootElement.List("data").Select(Parse).OfType<DeezerArtist>().ToList();
     }
+
+    private static DeezerArtist? Parse(JsonElement a) => a.Text("name") is not { } name ? null : new(
+        name, Picture(a, "picture_xl")?.Replace("/1000x1000-", "/1400x1400-"), Picture(a, "picture_medium"),
+        a.Get("nb_fan") is { ValueKind: JsonValueKind.Number } n && n.TryGetInt32(out var fans) ? fans : 0);
 
     // a band with no picture gets a grey silhouette, whose link has no id in it
     private static string? Picture(JsonElement a, string size) =>

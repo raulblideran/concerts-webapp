@@ -26,8 +26,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Remove="Import/seed.json" />
+    <Content Remove="Import/*.json" />
     <EmbeddedResource Include="Import/seed.json" LogicalName="seed.json" />
+    <EmbeddedResource Include="Import/band-pictures.json" LogicalName="band-pictures.json" />
   </ItemGroup>
 
 </Project>

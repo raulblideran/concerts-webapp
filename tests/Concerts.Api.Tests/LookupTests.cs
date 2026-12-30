@@ -33,7 +33,7 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
              "strBiography":"From Boston.","strWebsite":"www.example.com","strMusicBrainzID":"d8f0f6ac-a0a7-47bd-9786-f9106d7bdd11",
              "strArtistThumb":"https://r2.theaudiodb.com/t.jpg","strArtistLogo":"https://r2.theaudiodb.com/l.png","strArtistFanart":"https://evil.example/a.jpg"}]}
             """);
-        app.Web.Picture("https://r2.theaudiodb.com/t.jpg", TestPictures.Png(1600, 1600));
+        app.Web.Picture("https://r2.theaudiodb.com/t.jpg", TestPictures.Photo(1600, 1600));
         app.Web.Picture("https://r2.theaudiodb.com/l.png", TestPictures.Png(100, 60, margin: 20));
         app.Web.Picture("https://evil.example/a.jpg", TestPictures.Png(10, 10));
 
@@ -46,7 +46,7 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
 
         var summary = (await app.CreateClient().GetFromJsonAsync<List<JsonElement>>("/api/bands"))!.Single(x => x.Str("name") == "Full Band");
         using var photo = SkiaSharp.SKBitmap.Decode(await app.CreateClient().GetByteArrayAsync(summary.Str("photoUrl")));
-        Assert.Equal((800, 800), (photo.Width, photo.Height)); // shrunk
+        Assert.Equal((1200, 1200), (photo.Width, photo.Height)); // shrunk
         using var logo = SkiaSharp.SKBitmap.Decode(await app.CreateClient().GetByteArrayAsync(summary.Str("logoUrl")));
         Assert.Equal((60, 20), (logo.Width, logo.Height)); // its margin gone
     }
@@ -62,7 +62,7 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
             {"artists":[{"idArtist":"77","strArtist":"Many Shoots","strArtistThumb":"https://r2.theaudiodb.com/m.jpg",
              "strArtistFanart":"https://r2.theaudiodb.com/old.jpg","strArtistFanart2":"https://evil.example/x.jpg","strArtistFanart3":"https://r2.theaudiodb.com/new.jpg"}]}
             """);
-        app.Web.Picture("https://r2.theaudiodb.com/", TestPictures.Png(40, 20));
+        app.Web.Picture("https://r2.theaudiodb.com/", TestPictures.Photo(40, 20));
         var b = await LookUpAsync("Many Shoots");
         Assert.NotNull(b.ArtUpdatedAt);
         Assert.Contains(app.Web.Asked, u => u.EndsWith("/new.jpg"));
@@ -70,8 +70,8 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync($"/api/bands/{b.Id}/pictures")).StatusCode);
         var offered = await app.Editor.GetFromJsonAsync<JsonElement>($"/api/bands/{b.Id}/pictures");
-        Assert.Equal(["https://r2.theaudiodb.com/old.jpg", "https://r2.theaudiodb.com/new.jpg"], offered.GetProperty("art").EnumerateArray().Select(x => x.GetString()!));
-        Assert.Single(offered.GetProperty("photo").EnumerateArray());
+        Assert.Equal(["https://r2.theaudiodb.com/new.jpg", "https://r2.theaudiodb.com/old.jpg"], offered.Items("art").Select(x => x.Str("url")!));
+        Assert.Equal("TheAudioDB", Assert.Single(offered.Items("photo")).Str("site"));
     }
 
     [Fact]
@@ -218,6 +218,146 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
     }
 }
 
+/// <summary>Which of a band's pictures is used, and choosing another.</summary>
+public class BandPictureTests(EditorApp app) : IClassFixture<EditorApp>
+{
+    private const string Wikidata = "https://www.wikidata.org/w";
+    private const string Commons = "https://commons.wikimedia.org/w/api.php?format=json&action=query";
+    private const string Thumbs = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a";
+
+    private static string AppleArt(string name, int w, int h) =>
+        JsonSerializer.Serialize(new { dictionary = new { width = w, height = h, url = $"https://is1-ssl.mzstatic.com/image/thumb/{name}/{{w}}x{{h}}{{c}}.{{f}}" } });
+
+    private void Apple(string id, string header) => app.Web.Json($"https://music.apple.com/gb/artist/{id}",
+        """<html><script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[{"items":[HEADER]}]}}]}</script></html>""".Replace("HEADER", header));
+
+    private static string CommonsFiles(params (string Title, string Taken)[] files) => JsonSerializer.Serialize(new
+    {
+        query = new
+        {
+            pages = files.Select((f, i) => new
+            {
+                index = i + 1, title = $"File:{f.Title}.jpg",
+                imageinfo = new[]
+                {
+                    new
+                    {
+                        width = 4000, height = 2600, mime = "image/jpeg",
+                        thumburl = $"{Thumbs}/{i + 1}.jpg/1920px-{i + 1}.jpg?utm_source=x", descriptionurl = $"https://commons.wikimedia.org/wiki/File:{i + 1}.jpg",
+                        extmetadata = new { DateTimeOriginal = new { value = $"{f.Taken} 21:10:33" }, Artist = new { value = "<a href='x'>Pat O&#39;Lens</a>" }, LicenseShortName = new { value = "CC BY-SA 4.0" } },
+                    },
+                },
+            }).ToDictionary(p => p.index.ToString()),
+        },
+    });
+
+    private void WikidataHas(string mbid, string id, params (string Property, string Value)[] claims)
+    {
+        app.Web.Json($"{Wikidata}/api.php?format=json&action=query&list=search&srlimit=1&srsearch=haswbstatement%3AP434%3D{mbid}", JsonSerializer.Serialize(new { query = new { search = new[] { new { title = id } } } }));
+        var each = claims.ToDictionary(c => c.Property, c => new[] { new { rank = "normal", mainsnak = new { datavalue = new { value = c.Value } } } });
+        app.Web.Json($"{Wikidata}iki/Special:EntityData/{id}.json", JsonSerializer.Serialize(new { entities = new Dictionary<string, object> { [id] = new { claims = each } } }));
+    }
+
+    private async Task<Band> LookUpAsync(string name, string? mbid = null, string? date = null, string? venue = null)
+    {
+        await app.AddAsync(new { kind = "Concert", year = date is null ? 2020 : (int?)null, date, venue = venue is null ? null : new { name = venue }, acts = new[] { new { band = name, role = "Headliner", musicBrainzId = mbid } } });
+        using var scope = app.Services.CreateScope();
+        var band = await scope.ServiceProvider.GetRequiredService<ConcertsDbContext>().Bands.FirstAsync(b => b.Name == name);
+        await scope.ServiceProvider.GetRequiredService<BandMetadataService>().RefreshAsync(band);
+        return band;
+    }
+
+    private async Task<Dictionary<BandImageKind, BandImage>> KeptAsync(int id)
+    {
+        using var scope = app.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ConcertsDbContext>().BandImages.AsNoTracking().Where(i => i.BandId == id).ToDictionaryAsync(i => i.Kind);
+    }
+
+    [Fact]
+    public async Task The_wide_picture_is_from_the_night_you_were_there_and_credits_its_photographer()
+    {
+        const string mbid = "11111111-aaaa-4bbb-8ccc-000000000001";
+        WikidataHas(mbid, "Q501", ("P2850", "501"), ("P2722", "601"), ("P373", "Night Band"), ("P154", "Night Band.svg"));
+        Apple("501", $$"""{"artwork":{{AppleArt("AMC/night", 3000, 3000)}},"wideArtwork":{{AppleArt("AMC/wide", 4320, 2160)}},"artistLogo":{{AppleArt("AMC/logo", 1000, 500)}}}""");
+        app.Web.Picture("https://is1-ssl.mzstatic.com/", TestPictures.Photo(900, 900));
+        app.Web.Picture("https://is1-ssl.mzstatic.com/image/thumb/AMC/logo/", TestPictures.Png(100, 60, margin: 20));
+        // newest first: their aeroplane, a newer night elsewhere, then the night itself
+        app.Web.Json(Commons, CommonsFiles(("Boeing 767", "2025-06-23"), ("Night Band in Oslo", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("DSC1 Night Band - Villa Park", "2025-06-23")));
+        app.Web.Picture(Thumbs, TestPictures.Photo(1920, 1280));
+
+        var b = await LookUpAsync("Night Band", mbid, "2025-06-23", "Villa Park");
+        Assert.NotNull(b.SyncedAt);
+        var kept = await KeptAsync(b.Id);
+        Assert.Equal("https://is1-ssl.mzstatic.com/image/thumb/AMC/night/1600x1600bb.jpg", kept[BandImageKind.Photo].SourceUrl);
+        Assert.Equal("https://is1-ssl.mzstatic.com/image/thumb/AMC/logo/1000x500bb.png", kept[BandImageKind.Logo].SourceUrl);
+        Assert.Equal($"{Thumbs}/3.jpg/1920px-3.jpg", kept[BandImageKind.Art].SourceUrl);
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("itunes.apple.com/search") && u.Contains("Night%20Band")); // its id was known
+
+        var page = await app.CreateClient().GetFromJsonAsync<JsonElement>($"/api/bands/{b.Id}");
+        var credit = Assert.Single(page.Items("credits"));
+        Assert.Equal(("Art", "Pat O'Lens, CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:3.jpg"), (credit.Str("kind"), credit.Str("text"), credit.Str("url")));
+
+        var offered = await app.Editor.GetFromJsonAsync<JsonElement>($"/api/bands/{b.Id}/pictures");
+        Assert.Equal(["Wikimedia Commons", "Apple Music", "Wikimedia Commons"], offered.Items("art").Select(x => x.Str("site")));
+        Assert.EndsWith("/500px-3.jpg", offered.Items("art")[0].Str("small"));
+    }
+
+    [Fact]
+    public async Task A_logo_on_a_plain_background_is_no_photo_when_there_is_another()
+    {
+        app.Web.Json("https://itunes.apple.com/search?entity=musicArtist&country=GB&limit=10&term=Plain%20Band", """{"results":[{"artistName":"Plain Bandits","artistId":700},{"artistName":"Plain Band","artistId":701},{"artistName":"PLAIN BAND","artistId":702}]}""");
+        Apple("701", $$"""{"artwork":{{AppleArt("Music112/album", 3000, 3000)}}}"""); // another band of that name, with only a record's cover
+        Apple("702", $$"""{"artwork":{{AppleArt("AMC/plain", 2400, 2400)}}}""");
+        app.Web.Picture("https://is1-ssl.mzstatic.com/image/thumb/AMC/plain/", TestPictures.Png(300, 300));
+        var alone = await LookUpAsync("Plain Band");
+        Assert.Contains("/AMC/plain/", (await KeptAsync(alone.Id))[BandImageKind.Photo].SourceUrl);
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("/artist/700") || u.Contains("Music112"));
+
+        app.Web.Json("https://api.deezer.com/search/artist?q=Plain%20Band", """{"data":[{"name":"Plain Band","picture_xl":"https://cdn-images.dzcdn.net/images/artist/pb/1000x1000-000000-80-0-0.jpg"}]}""");
+        app.Web.Picture("https://cdn-images.dzcdn.net/images/artist/pb/1400x1400-", TestPictures.Photo(300, 300));
+        (await app.Editor.PostAsync($"/api/bands/{alone.Id}/lookup", null)).EnsureSuccessStatusCode();
+        Assert.Contains("dzcdn.net", (await KeptAsync(alone.Id))[BandImageKind.Photo].SourceUrl);
+    }
+
+    [Fact]
+    public async Task A_busy_site_leaves_the_rest_and_is_asked_again_later()
+    {
+        const string mbid = "11111111-aaaa-4bbb-8ccc-000000000002";
+        app.Web.Json($"{Wikidata}/api.php?format=json&action=query&list=search&srlimit=1&srsearch=haswbstatement%3AP434%3D{mbid}", """{"error":{"code":"search-too-busy","info":"Search is currently too busy."}}""");
+        app.Web.Json("https://api.deezer.com/search/artist?q=Busy%20Band", """{"data":[{"name":"Busy Band","picture_xl":"https://cdn-images.dzcdn.net/images/artist/busy/1000x1000-x.jpg"}]}""");
+        app.Web.Picture("https://cdn-images.dzcdn.net/images/artist/busy/", TestPictures.Photo(50, 50));
+        var b = await LookUpAsync("Busy Band", mbid);
+        Assert.NotNull(b.PhotoUpdatedAt);
+        Assert.Null(b.SyncedAt);
+    }
+
+    [Fact]
+    public async Task A_chosen_picture_is_kept_and_only_comes_from_the_sites_offered()
+    {
+        var b = await LookUpAsync("Chosen Band");
+        var url = $"/api/bands/{b.Id}/image/logo/choose";
+        app.Web.Picture("https://is1-ssl.mzstatic.com/image/thumb/chosen/", TestPictures.Png(80, 50, margin: 10));
+        var choice = new { url = "https://is1-ssl.mzstatic.com/image/thumb/chosen/1.png", credit = "Pat", page = "https://commons.wikimedia.org/wiki/File:1.png" };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().PostAsJsonAsync(url, choice)).StatusCode);
+        foreach (var bad in new object[]
+        {
+            new { url = "https://evil.example/1.png" }, new { url = "http://is1-ssl.mzstatic.com/1.png" }, new { url = "https://mzstatic.com.evil.example/1.png" }, new { },
+            choice with { page = "javascript:alert(1)" }, choice with { credit = new string('x', 201) }, new { url = "https://r2.theaudiodb.com/gone.png" },
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await app.Editor.PostAsJsonAsync(url, bad)).StatusCode);
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("evil.example"));
+
+        var after = await (await app.Editor.PostAsJsonAsync(url, choice)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Pat", Assert.Single(after.Items("credits")).Str("text"));
+        Assert.Null((await KeptAsync(b.Id))[BandImageKind.Logo].SourceUrl); // yours: a lookup leaves it
+        // your own file in its place has no credit
+        after = await (await app.Editor.PutAsync($"/api/bands/{b.Id}/image/logo", new ByteArrayContent(TestPictures.Png(30, 30)))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(after.Items("credits"));
+        after = await (await app.Editor.DeleteAsync($"/api/bands/{b.Id}/image/logo")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("logoUrl").ValueKind);
+    }
+}
+
 public class NoKeyApp : EditorApp
 {
     public override string SetlistFmKey => "";
@@ -237,13 +377,30 @@ public class NoSetlistKeyTests(NoKeyApp app) : IClassFixture<NoKeyApp>
 public class SeedTests(TestApp app) : IClassFixture<TestApp>
 {
     [Fact]
+    public async Task Picked_pictures_are_added_and_never_replace_your_own()
+    {
+        await using var own = new TestApp();
+        own.CreateClient();
+        using var scope = own.Services.CreateScope();
+        var (db, meta) = (scope.ServiceProvider.GetRequiredService<ConcertsDbContext>(), scope.ServiceProvider.GetRequiredService<BandMetadataService>());
+        await SeedData.AddAsync(db, scope.ServiceProvider.GetRequiredService<ConcertWriter>());
+        Assert.Empty(await SeedData.AddPicturesAsync(db, meta)); // nothing answers: left to the lookup
+
+        own.Web.Picture("https://thumb.wikimedia.org/", TestPictures.Photo(60, 40));
+        await meta.SetOwnAsync(await db.Bands.FirstAsync(b => b.Name == "Creeper"), BandImageKind.Art, TestPictures.Png(20, 20));
+        Assert.Equal(["Guns N' Roses", "Ice Nine Kills", "Rival Sons", "Linkin Park"], await SeedData.AddPicturesAsync(db, meta));
+        Assert.Empty(await SeedData.AddPicturesAsync(db, meta)); // they're yours now
+        Assert.All(await db.BandImages.Where(i => i.Band.Name != "Creeper").ToListAsync(), i => Assert.Contains("CC BY", i.Credit));
+    }
+
+    [Fact]
     public async Task Seeding_twice_adds_each_concert_once()
     {
         for (var run = 1; run <= 2; run++)
         {
             using var scope = app.Services.CreateScope();
             var (added, there) = await SeedData.AddAsync(scope.ServiceProvider.GetRequiredService<ConcertsDbContext>(), scope.ServiceProvider.GetRequiredService<ConcertWriter>());
-            Assert.Equal(run == 1 ? (2, 0) : (0, 2), (added.Count, there.Count));
+            Assert.Equal(run == 1 ? (3, 0) : (0, 3), (added.Count, there.Count));
         }
         var all = await app.CreateClient().GetFromJsonAsync<List<JsonElement>>("/api/concerts");
         var ink = all!.Single(c => c.Str("title") == "Ice Nine Kills");
@@ -252,6 +409,9 @@ public class SeedTests(TestApp app) : IClassFixture<TestApp>
         var gnr = all!.Single(c => c.Str("title") == "Guns N' Roses");
         Assert.Equal(["Guns N' Roses", "Rival Sons"], gnr.BandNames());
         Assert.Equal(("2025-06-23", "Villa Park"), (gnr.Str("date"), gnr.GetProperty("venue").Str("name")));
+        var download = all!.Single(c => c.Str("kind") == "Festival");
+        Assert.Equal(("Download Festival 2026", 13), (download.Str("title"), download.BandNames().Count()));
+        Assert.All(download.GetProperty("acts").EnumerateArray(), a => Assert.StartsWith("2026-06-1", a.Str("day")));
         // his to fill in: nobody made up a price or a rating
         Assert.All(all!, c => Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (c.GetProperty("ticketPrice").ValueKind, c.GetProperty("rating").ValueKind)));
     }

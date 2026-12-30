@@ -49,5 +49,40 @@
       { "band": "The Devil Wears Prada", "role": "Opener", "musicBrainzId": "43c0958c-27ef-46c4-b4cc-83cfca54170d" },
       { "band": "Creeper", "role": "Opener", "musicBrainzId": "31890398-c88d-44ef-b108-2419c996966b" }
     ]
+  },
+  {
+    "kind": "Festival",
+    "festival": "Download Festival",
+    "date": "2026-06-12",
+    "endDate": "2026-06-14",
+    "venue": {
+      "name": "Donington Park",
+      "city": "Castle Donington",
+      "region": "England",
+      "postcode": "DE74 2RP",
+      "country": "United Kingdom",
+      "countryCode": "GB",
+      "latitude": 52.8283519,
+      "longitude": -1.379287,
+      "website": "https://www.donington-park.co.uk/",
+      "osmType": "way",
+      "osmId": 662160198,
+      "wikidataId": "Q173202"
+    },
+    "acts": [
+      { "band": "Linkin Park", "role": "Headliner", "day": "2026-06-14" },
+      { "band": "Guns N' Roses", "role": "Headliner", "day": "2026-06-13", "musicBrainzId": "eeb1195b-f213-4ce1-b28c-8565211f8e43" },
+      { "band": "Limp Bizkit", "role": "Headliner", "day": "2026-06-12" },
+      { "band": "Halestorm", "role": "Opener", "day": "2026-06-12" },
+      { "band": "Daughtry", "role": "Opener", "day": "2026-06-12" },
+      { "band": "Creeper", "role": "Opener", "day": "2026-06-12", "musicBrainzId": "31890398-c88d-44ef-b108-2419c996966b" },
+      { "band": "Hollywood Undead", "role": "Opener", "day": "2026-06-12" },
+      { "band": "Trivium", "role": "Opener", "day": "2026-06-13" },
+      { "band": "BABYMETAL", "role": "Opener", "day": "2026-06-13" },
+      { "band": "Black Veil Brides", "role": "Opener", "day": "2026-06-13" },
+      { "band": "Bad Omens", "role": "Opener", "day": "2026-06-14" },
+      { "band": "Ice Nine Kills", "role": "Opener", "day": "2026-06-14", "musicBrainzId": "d8f0f6ac-a0a7-47bd-9786-f9106d7bdd11" },
+      { "band": "The Pretty Reckless", "role": "Opener", "day": "2026-06-14" }
+    ]
   }
 ]

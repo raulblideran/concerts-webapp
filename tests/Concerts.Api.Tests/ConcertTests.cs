@@ -220,6 +220,20 @@ public class ConcertTests(EditorApp app) : IClassFixture<EditorApp>
 
 public static class TestPictures
 {
+    /// <summary>A real PNG of stripes, which is as busy at its edges as a photo.</summary>
+    public static byte[] Photo(int width, int height)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Premul);
+        using (var canvas = new SkiaSharp.SKCanvas(bitmap))
+        {
+            canvas.Clear(SkiaSharp.SKColors.Black);
+            using var white = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
+            canvas.DrawRect(0, 0, width / 2f, height, white);
+        }
+        using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
+        return image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+    }
+
     /// <summary>A real PNG: red, with a see-through margin when asked.</summary>
     public static byte[] Png(int width, int height, int margin = 0)
     {

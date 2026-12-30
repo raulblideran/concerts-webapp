@@ -16,10 +16,38 @@ public static class SeedData
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
-    public static List<ConcertUpsertRequest> Read()
+    public static List<ConcertUpsertRequest> Read() => Read<ConcertUpsertRequest>("seed.json");
+
+    private static List<T> Read<T>(string file)
     {
-        using var stream = typeof(SeedData).Assembly.GetManifestResourceStream("seed.json") ?? throw new InvalidOperationException("seed.json isn't in the build.");
-        return JsonSerializer.Deserialize<List<ConcertUpsertRequest>>(stream, Json)!;
+        using var stream = typeof(SeedData).Assembly.GetManifestResourceStream(file) ?? throw new InvalidOperationException($"{file} isn't in the build.");
+        return JsonSerializer.Deserialize<List<T>>(stream, Json)!;
+    }
+
+    private sealed record ChosenPictures(string Band, PictureChoice? Photo, PictureChoice? Logo, PictureChoice? Art);
+
+    /// <summary>
+    /// The pictures picked by hand for the first bands (band-pictures.json), in place of looked-up ones and never of
+    /// your own. Returns the bands that got one; a picture that can't be fetched is left to the lookup.
+    /// </summary>
+    public static async Task<List<string>> AddPicturesAsync(ConcertsDbContext db, BandMetadataService meta, CancellationToken ct = default)
+    {
+        var got = new List<string>();
+        var bands = await db.Bands.ToListAsync(ct);
+        foreach (var chosen in Read<ChosenPictures>("band-pictures.json"))
+        {
+            if (bands.FirstOrDefault(b => Names.Same(b.Name, chosen.Band)) is not { } band) continue;
+            foreach (var (kind, picture) in new[] { (BandImageKind.Photo, chosen.Photo), (BandImageKind.Logo, chosen.Logo), (BandImageKind.Art, chosen.Art) })
+            {
+                if (picture?.Url is not { } url || await db.BandImages.AnyAsync(i => i.BandId == band.Id && i.Kind == kind && i.SourceUrl == null, ct)) continue;
+                try
+                {
+                    if (await meta.ChooseAsync(band, kind, new PictureLink(url, "", Credit: picture.Credit, Page: picture.Page), ct)) got.Add(band.Name);
+                }
+                catch (LookupUnavailableException) { }
+            }
+        }
+        return got.Distinct().ToList();
     }
 
     /// <summary>Adds the ones that aren't there: the same day with the same headliner is the same concert.</summary>

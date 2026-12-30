@@ -106,6 +106,7 @@ builder.Services.AddRateLimiter(o =>
 builder.Services.AddMemoryCache();
 builder.Services.Configure<LookupOptions>(config.GetSection("Lookup"));
 builder.Services.AddScoped<ConcertWriter>();
+builder.Services.AddScoped<BandPictureFinder>();
 builder.Services.AddScoped<BandMetadataService>();
 builder.Services.AddSingleton<BandLookupSignal>();
 builder.Services.AddHostedService<BandLookupWorker>();
@@ -118,6 +119,8 @@ void Site(HttpClient c, string? address = null)
 }
 builder.Services.AddHttpClient<AudioDbClient>(c => Site(c, "https://www.theaudiodb.com/"));
 builder.Services.AddHttpClient<DeezerClient>(c => Site(c, "https://api.deezer.com/"));
+builder.Services.AddHttpClient<AppleMusicClient>(c => Site(c));
+builder.Services.AddHttpClient<WikimediaClient>(c => Site(c));
 builder.Services.AddHttpClient<VenueLookup>(c => Site(c));
 builder.Services.AddHttpClient<SetlistFmClient>((sp, c) =>
 {
@@ -127,7 +130,7 @@ builder.Services.AddHttpClient<SetlistFmClient>((sp, c) =>
     if (!string.IsNullOrWhiteSpace(key)) c.DefaultRequestHeaders.Add("x-api-key", key.Trim());
 });
 
-// Band pictures, from the two known picture servers only (PictureClient). No redirects: they could lead elsewhere.
+// Band pictures, from the known picture servers only (PictureClient). No redirects: they could lead elsewhere.
 builder.Services.AddHttpClient<PictureClient>(c => Site(c)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
 {
     AllowAutoRedirect = false,

@@ -10,7 +10,7 @@ namespace Concerts.Api;
 /// <summary>
 ///   create-user &lt;username&gt; [--role Admin|Editor]     (password read from stdin / prompt)
 ///   seed                         add the first concerts (Import/seed.json) that aren't there, and look their bands up
-///   lookup-bands                 look up the bands that haven't been yet
+///   lookup-bands [--all]         look up the bands that haven't been yet, or every band again for newer pictures
 /// </summary>
 public static class Cli
 {
@@ -26,7 +26,7 @@ public static class Cli
             {
                 "create-user" => await CreateUserAsync(sp, args[1..]),
                 "seed" => await SeedAsync(sp),
-                "lookup-bands" => await LookUpBandsAsync(sp),
+                "lookup-bands" => await LookUpBandsAsync(sp, args.Contains("--all")),
                 _ => 1,
             };
         }
@@ -42,18 +42,31 @@ public static class Cli
         var (added, there) = await SeedData.AddAsync(sp.GetRequiredService<ConcertsDbContext>(), sp.GetRequiredService<ConcertWriter>());
         foreach (var c in added) Console.WriteLine($"  + {c.Title()}, {c.Date:dd/MM/yyyy}, {c.Venue?.Name}");
         foreach (var c in there) Console.WriteLine($"  = already there: {c.Title()}, {c.Date:dd/MM/yyyy}");
+        var pictured = await SeedData.AddPicturesAsync(sp.GetRequiredService<ConcertsDbContext>(), sp.GetRequiredService<BandMetadataService>());
+        if (pictured.Count > 0) Console.WriteLine($"  Pictures picked by hand: {string.Join(", ", pictured)}");
         return await LookUpBandsAsync(sp);
     }
 
     /// <summary>What the site does by itself in the background, now and with its answers on screen.</summary>
-    private static async Task<int> LookUpBandsAsync(IServiceProvider sp)
+    private static async Task<int> LookUpBandsAsync(IServiceProvider sp, bool all = false)
     {
-        var db = sp.GetRequiredService<ConcertsDbContext>();
-        var meta = sp.GetRequiredService<BandMetadataService>();
+        var ids = await sp.GetRequiredService<ConcertsDbContext>().Bands.Where(b => all || b.SyncedAt == null).OrderBy(b => b.Name).Select(b => b.Id).ToListAsync();
         var failed = 0;
-        foreach (var band in await db.Bands.Where(b => b.SyncedAt == null).OrderBy(b => b.Name).ToListAsync())
+        foreach (var id in ids)
         {
-            if (await meta.RefreshAsync(band))
+            // each read afresh, in a scope of its own: the running site looks new bands up too, and may get there first
+            using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateScope();
+            if (await scope.ServiceProvider.GetRequiredService<ConcertsDbContext>().Bands.FirstOrDefaultAsync(b => b.Id == id) is not { } band) continue;
+            var bySite = !all && band.SyncedAt is not null;
+            var answered = false;
+            if (!bySite)
+            {
+                band.SyncedAt = null; // so the app tries again if a site doesn't answer now
+                try { answered = await scope.ServiceProvider.GetRequiredService<BandMetadataService>().RefreshAsync(band); }
+                catch (DbUpdateException) { bySite = true; }
+            }
+            if (bySite) Console.WriteLine($"  {band.Name}: the running site is looking it up");
+            else if (answered)
             {
                 var got = new[] { (band.PhotoUpdatedAt, "photo"), (band.LogoUpdatedAt, "logo"), (band.ArtUpdatedAt, "artwork") }.Where(x => x.Item1 is not null).Select(x => x.Item2).ToList();
                 Console.WriteLine($"  {band.Name}: {(got.Count > 0 ? string.Join(", ", got) : "no pictures found")}{(band.AudioDbId is null ? " (not on TheAudioDB)" : "")}");

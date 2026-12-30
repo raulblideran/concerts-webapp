@@ -88,15 +88,22 @@ public record BandDto(
     string? PhotoUrl,
     string? LogoUrl,
     string? ArtUrl,
-    bool Synced)
+    bool Synced,
+    List<PictureCredit> Credits)
 {
-    public static BandDto From(Band b)
+    public static BandDto From(Band b, List<PictureCredit>? credits = null)
     {
         var s = BandSummaryDto.From(b);
         return new(b.Id, b.Name, b.Genres, b.Country, b.FormedYear, b.Bio, b.Website, b.AudioDbId, b.MusicBrainzId,
-            s.PhotoUrl, s.LogoUrl, s.ArtUrl, s.Synced);
+            s.PhotoUrl, s.LogoUrl, s.ArtUrl, s.Synced, credits ?? []);
     }
 }
+
+/// <summary>Who took one of a band's pictures, for the ones whose licence asks for it to be said.</summary>
+public record PictureCredit(BandImageKind Kind, string Text, string? Url);
+
+/// <summary>One of the pictures offered for a band, chosen.</summary>
+public record PictureChoice(string? Url, string? Credit, string? Page);
 
 public record VenueDto(
     int Id,

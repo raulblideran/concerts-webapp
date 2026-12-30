@@ -16,10 +16,10 @@ public static class BandsEndpoints
         var bands = app.MapGroup("/api/bands");
 
         bands.MapGet("/", async (ConcertsDbContext db) =>
-            (await db.Bands.AsNoTracking().ToListAsync()).OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Select(BandDto.From));
+            (await db.Bands.AsNoTracking().ToListAsync()).OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Select(b => BandDto.From(b)));
 
         bands.MapGet("/{id:int}", async (int id, ConcertsDbContext db) =>
-            await db.Bands.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id) is { } b ? Results.Ok(BandDto.From(b)) : Results.NotFound());
+            await db.Bands.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id) is { } b ? Results.Ok(await WholeAsync(db, b)) : Results.NotFound());
 
         // Anyone can see it. Its link carries a version (BandSummaryDto.ImageUrl), so it can be cached for good.
         bands.MapGet("/{id:int}/image/{kind}", async (int id, string kind, ConcertsDbContext db, HttpContext ctx) =>
@@ -42,7 +42,7 @@ public static class BandsEndpoints
             b.Genres = (req.Genres ?? []).Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             (b.Country, b.FormedYear, b.Bio, b.Website) = (req.Country, req.FormedYear, req.Bio, req.Website);
             await db.SaveChangesAsync(ct);
-            return Results.Ok(BandDto.From(b));
+            return Results.Ok(await WholeAsync(db, b));
         });
 
         // Look it up again: fills in whatever is empty, and fetches pictures that have changed
@@ -50,34 +50,45 @@ public static class BandsEndpoints
         {
             if (await db.Bands.FirstOrDefaultAsync(x => x.Id == id, ct) is not { } b) return Results.NotFound();
             return await meta.RefreshAsync(b, ct)
-                ? Results.Ok(BandDto.From(b))
+                ? Results.Ok(await WholeAsync(db, b))
                 : Results.Problem("The band sites aren't answering. Try again in a minute.", statusCode: 502);
         }).RequireRateLimiting("lookup");
 
-        // The pictures TheAudioDB has of them, to choose from. The page fetches the chosen one through
-        // /api/concerts/picture-from and saves it like any other.
-        write.MapGet("/{id:int}/pictures", async (int id, ConcertsDbContext db, AudioDbClient audioDb, CancellationToken ct) =>
+        // The pictures of them on other sites, to choose from, best first
+        write.MapGet("/{id:int}/pictures", async (int id, ConcertsDbContext db, BandMetadataService meta, CancellationToken ct) =>
         {
             if (await db.Bands.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) is not { } b) return Results.NotFound();
+            var all = await meta.OfferAsync(b, ct);
+            static object Offered(List<PictureLink> links) => links.Select(l => new { l.Url, small = l.Small ?? l.Url, l.Site, l.Taken, l.Credit, l.Page });
+            return Results.Ok(new { photo = Offered(all.Photo), logo = Offered(all.Logo), art = Offered(all.Art), all.Complete });
+        }).RequireRateLimiting("lookup");
+
+        // One of those, chosen
+        write.MapPost("/{id:int}/image/{kind}/choose", async (int id, string kind, PictureChoice choice, ConcertsDbContext db, BandMetadataService meta, CancellationToken ct) =>
+        {
+            if (Kind(kind) is not { } which || await db.Bands.FirstOrDefaultAsync(x => x.Id == id, ct) is not { } b) return Results.NotFound();
+            if (choice.Url is not { Length: <= 1000 } url || !PictureClient.IsKnown(url, out _)) return Results.Problem("That picture isn't one of the ones offered.", statusCode: 400);
+            if (choice.Credit?.Length > 200 || (choice.Page is { } page && (page.Length > 1000 || !page.StartsWith("https://commons.wikimedia.org/", StringComparison.Ordinal))))
+                return Results.Problem("That picture's credit isn't right.", statusCode: 400);
             try
             {
-                var found = await audioDb.FindAsync(b.Name, b.AudioDbId, b.MusicBrainzId, ct);
-                List<string> Safe(List<string>? links) => (links ?? []).Where(l => PictureClient.IsKnown(l, out _)).ToList();
-                return Results.Ok(new { photo = Safe(found?.Photos), logo = Safe(found?.Logos), art = Safe(found?.Arts) });
+                return await meta.ChooseAsync(b, which, new PictureLink(url, "", Credit: choice.Credit, Page: choice.Page), ct)
+                    ? Results.Ok(await WholeAsync(db, b))
+                    : Results.Problem("That picture isn't there any more.", statusCode: 400);
             }
-            catch (LookupUnavailableException e)
+            catch (LookupUnavailableException)
             {
-                return Results.Problem($"{e.Site} isn't answering. Try again in a moment.", statusCode: 502);
+                return Results.Problem("The picture's site isn't answering. Try again in a moment.", statusCode: 502);
             }
-        }).RequireRateLimiting("lookup");
+        });
 
         // Your own picture of them; the body is the picture itself
         write.MapPut("/{id:int}/image/{kind}", async (int id, string kind, HttpRequest request, ConcertsDbContext db, BandMetadataService meta, CancellationToken ct) =>
         {
             if (Kind(kind) is not { } which || await db.Bands.FirstOrDefaultAsync(x => x.Id == id, ct) is not { } b) return Results.NotFound();
             if (await Bodies.ReadUpToAsync(request.Body, MaxPictureBytes, ct) is not { } data) return Results.Problem("That picture is too big (over 5 MB).", statusCode: 400);
-            return await meta.SetOwnAsync(b, which, data, ct)
-                ? Results.Ok(BandDto.From(b))
+            return await meta.SetOwnAsync(b, which, data, ct: ct)
+                ? Results.Ok(await WholeAsync(db, b))
                 : Results.Problem("That isn't a JPEG, PNG or WebP picture.", statusCode: 400);
         });
 
@@ -87,7 +98,7 @@ public static class BandsEndpoints
             await db.BandImages.Where(i => i.BandId == id && i.Kind == which).ExecuteDeleteAsync(ct);
             BandMetadataService.Stamp(b, which, null);
             await db.SaveChangesAsync(ct);
-            return Results.Ok(BandDto.From(b));
+            return Results.Ok(await WholeAsync(db, b));
         });
 
         // ---------- venues ----------
@@ -105,6 +116,10 @@ public static class BandsEndpoints
             return Results.Ok(VenueDto.From(v));
         }).RequireAuthorization(Policies.Editor);
     }
+
+    private static async Task<BandDto> WholeAsync(ConcertsDbContext db, Band b) =>
+        BandDto.From(b, await db.BandImages.AsNoTracking().Where(i => i.BandId == b.Id && i.Credit != null)
+            .OrderBy(i => i.Kind).Select(i => new PictureCredit(i.Kind, i.Credit!, i.CreditUrl)).ToListAsync());
 
     private static BandImageKind? Kind(string kind) =>
         kind switch { "photo" => BandImageKind.Photo, "logo" => BandImageKind.Logo, "art" => BandImageKind.Art, _ => null };

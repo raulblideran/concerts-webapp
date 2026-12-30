@@ -1,0 +1,57 @@
+[
+  {
+    "band": "Guns N' Roses",
+    "photo": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/06/212945_Guns_N%27_Roses_at_Jockey_Club%2C_Porto_Alegre%2C_1_April_2026_%28cropped%29.jpg/1920px-212945_Guns_N%27_Roses_at_Jockey_Club%2C_Porto_Alegre%2C_1_April_2026_%28cropped%29.jpg",
+      "credit": "Lenny Maidana, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:212945_Guns_N%27_Roses_at_Jockey_Club,_Porto_Alegre,_1_April_2026_(cropped).jpg"
+    },
+    "art": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/DSC2061_Guns_N%27_Roses_-_Villa_Park_2025.jpg/1920px-DSC2061_Guns_N%27_Roses_-_Villa_Park_2025.jpg",
+      "credit": "syamaner, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:DSC2061_Guns_N%27_Roses_-_Villa_Park_2025.jpg"
+    }
+  },
+  {
+    "band": "Ice Nine Kills",
+    "photo": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/Ice_Nine_Kills_-_2026169_225806_2026-06-18_Alpen_Flair_-_Sven_-_1D_X_MK_II_-_2995_-_AK8I9636.jpg/1920px-Ice_Nine_Kills_-_2026169_225806_2026-06-18_Alpen_Flair_-_Sven_-_1D_X_MK_II_-_2995_-_AK8I9636.jpg",
+      "credit": "Sven Mandel, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Ice_Nine_Kills_-_2026169_225806_2026-06-18_Alpen_Flair_-_Sven_-_1D_X_MK_II_-_2995_-_AK8I9636.jpg"
+    },
+    "art": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/88/Ice_Nine_Kills_-_2026169_225639_2026-06-18_Alpen_Flair_-_Sven_-_1D_X_MK_II_-_2941_-_AK8I9582.jpg/1920px-Ice_Nine_Kills_-_2026169_225639_2026-06-18_Alpen_Flair_-_Sven_-_1D_X_MK_II_-_2941_-_AK8I9582.jpg",
+      "credit": "Sven Mandel, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Ice_Nine_Kills_-_2026169_225639_2026-06-18_Alpen_Flair_-_Sven_-_1D_X_MK_II_-_2941_-_AK8I9582.jpg"
+    }
+  },
+  {
+    "band": "Rival Sons",
+    "photo": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/Jay_Buchanan_Rival_Sons_Tons_of_Rock_2026_10.jpg/1920px-Jay_Buchanan_Rival_Sons_Tons_of_Rock_2026_10.jpg",
+      "credit": "Birgit Fostervold, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Jay_Buchanan_Rival_Sons_Tons_of_Rock_2026_10.jpg"
+    },
+    "art": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Rival_Sons_Tons_of_Rock_2026_03.jpg/1920px-Rival_Sons_Tons_of_Rock_2026_03.jpg",
+      "credit": "Birgit Fostervold, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Rival_Sons_Tons_of_Rock_2026_03.jpg"
+    }
+  },
+  {
+    "band": "Creeper",
+    "art": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Creeper_Brighton_2024_Will.jpg/1920px-Creeper_Brighton_2024_Will.jpg",
+      "credit": "Drew de F Fawkes, CC BY 2.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Creeper_Brighton_2024_Will.jpg"
+    }
+  },
+  {
+    "band": "Linkin Park",
+    "art": {
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/Linkin_Park_-_Live_at_O2_Arena_%28September_24%2C_2024%29.jpg/1920px-Linkin_Park_-_Live_at_O2_Arena_%28September_24%2C_2024%29.jpg",
+      "credit": "Luca Dell'Orto, CC BY-SA 4.0",
+      "page": "https://commons.wikimedia.org/wiki/File:Linkin_Park_-_Live_at_O2_Arena_(September_24,_2024).jpg"
+    }
+  }
+]

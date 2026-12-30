@@ -46,6 +46,22 @@ public static class LookupHttp
         }
     }
 
+    /// <summary>GETs a page as text. Null when it isn't there or is over max bytes.</summary>
+    public static async Task<string?> GetTextAsync(this HttpClient http, string site, string url, int max, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            if (!resp.IsSuccessStatusCode) throw new LookupUnavailableException(site, $"answered {(int)resp.StatusCode}");
+            return await Bodies.ReadUpToAsync(await resp.Content.ReadAsStreamAsync(ct), max, ct) is { } page ? System.Text.Encoding.UTF8.GetString(page) : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new LookupUnavailableException(site, e.Message);
+        }
+    }
+
     // ---------- reading answers that leave things out ----------
 
     public static JsonElement? Get(this JsonElement e, string name) =>

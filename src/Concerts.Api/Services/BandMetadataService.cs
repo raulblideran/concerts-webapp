@@ -7,27 +7,16 @@ using SkiaSharp;
 namespace Concerts.Api.Services;
 
 /// <summary>
-/// Fills in a band's details and pictures: from TheAudioDB, and the photo from Deezer when TheAudioDB has none.
-/// The pictures are copied into the database, so the site never depends on theirs staying up. What you've typed
-/// or added yourself is kept: only empty fields are filled.
+/// Fills in a band's details from TheAudioDB, and its pictures from wherever has the best ones (BandPictureFinder).
+/// The pictures are copied into the database, so the site never depends on theirs staying up. What you've typed,
+/// added or chosen yourself is kept: only empty fields are filled.
 /// </summary>
-public class BandMetadataService(ConcertsDbContext db, AudioDbClient audioDb, DeezerClient deezer, PictureClient pictures, ILogger<BandMetadataService> logger)
+public class BandMetadataService(ConcertsDbContext db, AudioDbClient audioDb, BandPictureFinder finder, PictureClient pictures, ILogger<BandMetadataService> logger)
 {
     /// <summary>Looks the band up and saves. False when a site didn't answer: SyncedAt stays as it was, to try again.</summary>
     public async Task<bool> RefreshAsync(Band b, CancellationToken ct = default)
     {
-        AudioDbArtist? found = null;
-        var answered = true;
-        try
-        {
-            found = await audioDb.FindAsync(b.Name, b.AudioDbId, b.MusicBrainzId, ct);
-        }
-        catch (LookupUnavailableException e)
-        {
-            logger.LogInformation("{Band}: {Message}", b.Name, e.Message);
-            answered = false;
-        }
-
+        var (found, answered) = await AudioDbAsync(b, ct);
         if (found is not null)
         {
             b.AudioDbId ??= found.Id;
@@ -37,63 +26,99 @@ public class BandMetadataService(ConcertsDbContext db, AudioDbClient audioDb, De
             b.Bio ??= found.Bio is { Length: > 8000 } long_ ? long_[..8000] : found.Bio;
             b.Website ??= found.Website;
             if (b.Genres.Count == 0 && found.Genre is not null) b.Genres = [found.Genre];
-            answered &= await KeepAsync(b, BandImageKind.Photo, found.PhotoUrl, ct);
-            answered &= await KeepAsync(b, BandImageKind.Logo, found.LogoUrl, ct);
-            answered &= await KeepAsync(b, BandImageKind.Art, found.ArtUrl, ct);
         }
-        if (b.PhotoUpdatedAt is null)
-        {
-            try
-            {
-                var same = (await deezer.SearchAsync(b.Name, ct)).FirstOrDefault(a => Names.Same(a.Name, b.Name));
-                answered &= await KeepAsync(b, BandImageKind.Photo, same?.PictureUrl, ct);
-            }
-            catch (LookupUnavailableException e)
-            {
-                logger.LogInformation("{Band}: {Message}", b.Name, e.Message);
-                answered = false;
-            }
-        }
+        var best = await finder.FindAsync(b, found, await NightsAsync(b.Id, ct), ct);
+        answered &= best.Complete;
+        answered &= await KeepBestAsync(b, BandImageKind.Photo, best.Photo, ct);
+        answered &= await KeepBestAsync(b, BandImageKind.Logo, best.Logo, ct);
+        answered &= await KeepBestAsync(b, BandImageKind.Art, best.Art, ct);
         if (answered) b.SyncedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return answered;
     }
 
-    /// <summary>Keeps a copy of the picture at the link. False when it couldn't be fetched just now.</summary>
-    private async Task<bool> KeepAsync(Band b, BandImageKind kind, string? url, CancellationToken ct)
+    /// <summary>Every picture there is to choose from.</summary>
+    public async Task<BandPictures> OfferAsync(Band b, CancellationToken ct = default)
     {
-        if (url is null) return true;
-        var image = await db.BandImages.FirstOrDefaultAsync(i => i.BandId == b.Id && i.Kind == kind, ct);
-        // your own picture stays, and one already copied needn't be again
-        if (image is not null && (image.SourceUrl is null || image.SourceUrl == url)) return true;
-        byte[]? data;
+        var (found, answered) = await AudioDbAsync(b, ct);
+        var all = await finder.FindAsync(b, found, await NightsAsync(b.Id, ct), ct);
+        return all with { Complete = all.Complete && answered };
+    }
+
+    private async Task<(AudioDbArtist? Found, bool Answered)> AudioDbAsync(Band b, CancellationToken ct)
+    {
         try
         {
-            data = await pictures.GetAsync(url, ct);
+            return (await audioDb.FindAsync(b.Name, b.AudioDbId, b.MusicBrainzId, ct), true);
         }
         catch (LookupUnavailableException e)
         {
             logger.LogInformation("{Band}: {Message}", b.Name, e.Message);
-            return false;
+            return (null, false);
         }
-        if (data is null || Pictures.Shrink(data, kind) is not { } small) return true; // not a picture: nothing to keep
-        Store(b, kind, image, small, url);
-        return true;
     }
 
+    private async Task<List<Night>> NightsAsync(int bandId, CancellationToken ct) =>
+        (await db.Acts.AsNoTracking().Where(a => a.BandId == bandId && a.Concert.Date != null)
+            .Select(a => new { a.Day, a.Concert.Date, Venue = a.Concert.Venue == null ? null : a.Concert.Venue.Name }).ToListAsync(ct))
+        .Select(x => new Night(x.Day ?? x.Date!.Value, x.Venue)).Distinct().ToList();
+
+    /// <summary>
+    /// Keeps a copy of the first picture that will do. A logo has to be see-through, and a photo that's only their logo
+    /// on a plain background is used when there's nothing else. False when one couldn't be fetched just now.
+    /// </summary>
+    private async Task<bool> KeepBestAsync(Band b, BandImageKind kind, List<PictureLink> links, CancellationToken ct)
+    {
+        var image = await db.BandImages.FirstOrDefaultAsync(i => i.BandId == b.Id && i.Kind == kind, ct);
+        if (image is { SourceUrl: null }) return true; // your own picture stays
+        var answered = true;
+        (PictureLink Link, byte[] Data)? plain = null;
+        foreach (var link in links.Where(l => l.Automatic).Take(6))
+        {
+            var kept = image?.SourceUrl == link.Url; // already copied, so it needn't be again
+            byte[]? small;
+            try
+            {
+                small = kept ? image!.Data
+                    : await pictures.GetAsync(link.Url, ct) is { } data && !(kind == BandImageKind.Logo && Pictures.IsOpaque(data)) ? Pictures.Shrink(data, kind)
+                    : null;
+            }
+            catch (LookupUnavailableException e)
+            {
+                logger.LogInformation("{Band}: {Message}", b.Name, e.Message);
+                answered = false;
+                continue;
+            }
+            if (small is null) continue;
+            if (kind != BandImageKind.Logo && Pictures.IsPlain(small))
+            {
+                plain ??= (link, small);
+                continue;
+            }
+            if (!kept) Store(b, kind, image, small, link.Url, link);
+            return answered;
+        }
+        if (plain is { } p && image?.SourceUrl != p.Link.Url) Store(b, kind, image, p.Data, p.Link.Url, p.Link);
+        return answered;
+    }
+
+    /// <summary>One of the pictures offered, chosen: it's yours from then on. False when it can't be fetched or isn't one.</summary>
+    public async Task<bool> ChooseAsync(Band b, BandImageKind kind, PictureLink link, CancellationToken ct = default) =>
+        await pictures.GetAsync(link.Url, ct) is { } data && await SetOwnAsync(b, kind, data, link, ct);
+
     /// <summary>Your own picture of a band, instead of the one looked up.</summary>
-    public async Task<bool> SetOwnAsync(Band b, BandImageKind kind, byte[] data, CancellationToken ct = default)
+    public async Task<bool> SetOwnAsync(Band b, BandImageKind kind, byte[] data, PictureLink? from = null, CancellationToken ct = default)
     {
         if (Pictures.Shrink(data, kind) is not { } small) return false;
-        Store(b, kind, await db.BandImages.FirstOrDefaultAsync(i => i.BandId == b.Id && i.Kind == kind, ct), small, null);
+        Store(b, kind, await db.BandImages.FirstOrDefaultAsync(i => i.BandId == b.Id && i.Kind == kind, ct), small, null, from);
         await db.SaveChangesAsync(ct);
         return true;
     }
 
-    private void Store(Band b, BandImageKind kind, BandImage? image, byte[] webp, string? source)
+    private void Store(Band b, BandImageKind kind, BandImage? image, byte[] webp, string? source, PictureLink? from)
     {
-        if (image is null) db.BandImages.Add(new BandImage { BandId = b.Id, Band = b, Kind = kind, ContentType = "image/webp", Data = webp, SourceUrl = source });
-        else (image.ContentType, image.Data, image.SourceUrl) = ("image/webp", webp, source);
+        if (image is null) db.BandImages.Add(image = new BandImage { BandId = b.Id, Band = b, Kind = kind, ContentType = "image/webp", Data = webp });
+        (image.ContentType, image.Data, image.SourceUrl, image.Credit, image.CreditUrl) = ("image/webp", webp, source, from?.Credit, from?.Page);
         Stamp(b, kind, DateTime.UtcNow);
     }
 
@@ -118,15 +143,43 @@ public static class Pictures
         if (original is null || original.Width < 2 || original.Height < 2) return null;
         using var trimmed = kind == BandImageKind.Logo ? Trim(original) : null;
         var bitmap = trimmed ?? original;
-        var (maxW, maxH) = kind switch { BandImageKind.Photo => (800, 1000), BandImageKind.Logo => (800, 400), _ => (1600, 900) };
+        var (maxW, maxH) = kind switch { BandImageKind.Photo => (1200, 1500), BandImageKind.Logo => (1200, 700), _ => (1920, 1920) };
         var scale = Math.Min(1.0, Math.Min((double)maxW / bitmap.Width, (double)maxH / bitmap.Height));
         using var resized = scale < 1
             ? bitmap.Resize(new SKImageInfo(Math.Max(1, (int)Math.Round(bitmap.Width * scale)), Math.Max(1, (int)Math.Round(bitmap.Height * scale))),
                 new SKSamplingOptions(SKCubicResampler.Mitchell))
             : null;
         using var image = SKImage.FromBitmap(resized ?? bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Webp, kind == BandImageKind.Logo ? 90 : 82);
+        using var encoded = image.Encode(SKEncodedImageFormat.Webp, kind switch { BandImageKind.Logo => 90, BandImageKind.Photo => 82, _ => 76 });
         return encoded?.ToArray();
+    }
+
+    /// <summary>Whether it's a drawing on a plain background: each of its four edges is one colour all the way along.</summary>
+    public static bool IsPlain(byte[] data)
+    {
+        const int side = 48;
+        using var original = SKBitmap.Decode(data);
+        using var small = original?.Resize(new SKImageInfo(side, side, SKColorType.Rgba8888, SKAlphaType.Unpremul), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        if (small is null) return false;
+        var along = Enumerable.Range(0, side).ToList();
+        var edges = new[] { along.Select(i => small.GetPixel(i, 0)), along.Select(i => small.GetPixel(i, side - 1)), along.Select(i => small.GetPixel(0, i)), along.Select(i => small.GetPixel(side - 1, i)) };
+        return edges.All(edge =>
+        {
+            var light = edge.Select(c => (c.Red + c.Green + c.Blue) / 3.0).ToList();
+            var mean = light.Average();
+            return Math.Sqrt(light.Average(x => (x - mean) * (x - mean))) < 7;
+        });
+    }
+
+    /// <summary>Whether nothing in it is see-through, so as a logo it would be a box.</summary>
+    public static bool IsOpaque(byte[] data)
+    {
+        using var b = SKBitmap.Decode(data);
+        if (b is null) return true;
+        for (var y = 0; y < b.Height; y += 4)
+            for (var x = 0; x < b.Width; x += 4)
+                if (b.GetPixel(x, y).Alpha < 200) return false;
+        return true;
     }
 
     private static SKBitmap? Trim(SKBitmap b)
@@ -145,14 +198,20 @@ public static class Pictures
     }
 }
 
-/// <summary>Fetches pictures from TheAudioDB's and Deezer's picture servers, and nowhere else.</summary>
+/// <summary>Fetches pictures from the picture servers of the sites bands are looked up on, and nowhere else.</summary>
 public class PictureClient(HttpClient http)
 {
     private const int MaxBytes = 12 * 1024 * 1024;
 
-    public static bool IsKnown(string url, out Uri uri) =>
-        Uri.TryCreate(url, UriKind.Absolute, out uri!) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
-        && (IsUnder(uri.Host, "theaudiodb.com") || IsUnder(uri.Host, "dzcdn.net"));
+    public static bool IsKnown(string url, out Uri uri)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri!) || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort) return false;
+        var host = uri.Host;
+        return Servers.Any(s => IsUnder(host, s));
+    }
+
+    // TheAudioDB, Deezer, Apple Music, Wikimedia Commons
+    private static readonly string[] Servers = ["theaudiodb.com", "dzcdn.net", "mzstatic.com", "upload.wikimedia.org", "thumb.wikimedia.org"];
 
     private static bool IsUnder(string host, string domain) =>
         host.Equals(domain, StringComparison.OrdinalIgnoreCase) || host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase);

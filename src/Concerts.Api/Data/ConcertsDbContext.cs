@@ -63,7 +63,9 @@ public class ConcertsDbContext(DbContextOptions<ConcertsDbContext> options)
             e.HasKey(i => new { i.BandId, i.Kind });
             e.Property(i => i.Kind).HasConversion<string>().HasMaxLength(20);
             e.Property(i => i.ContentType).HasMaxLength(40);
-            e.Property(i => i.SourceUrl).HasMaxLength(500);
+            e.Property(i => i.SourceUrl).HasMaxLength(1000);
+            e.Property(i => i.Credit).HasMaxLength(200);
+            e.Property(i => i.CreditUrl).HasMaxLength(1000);
             e.HasOne(i => i.Band).WithMany().HasForeignKey(i => i.BandId).OnDelete(DeleteBehavior.Cascade);
         });
 

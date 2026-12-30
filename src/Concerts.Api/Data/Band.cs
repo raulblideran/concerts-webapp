@@ -2,7 +2,7 @@ namespace Concerts.Api.Data;
 
 /// <summary>
 /// A band or artist. It's on the site because a concert has it: ConcertWriter finds or creates it, and removes it
-/// when no concert is left. Its details are filled in from TheAudioDB (BandMetadataService) and can be edited.
+/// when no concert is left. Its details are looked up (BandMetadataService) and can be edited.
 /// </summary>
 public class Band : ITimestamped
 {
@@ -56,6 +56,10 @@ public class BandImage
     public required string ContentType { get; set; }
     public required byte[] Data { get; set; }
 
-    /// <summary>Where it came from, or null for one you added, which a lookup then never replaces.</summary>
+    /// <summary>Where it came from, or null for one you added or chose, which a lookup then never replaces.</summary>
     public string? SourceUrl { get; set; }
+
+    /// <summary>The photographer and licence, when the licence asks for them, and the picture's own page.</summary>
+    public string? Credit { get; set; }
+    public string? CreditUrl { get; set; }
 }
