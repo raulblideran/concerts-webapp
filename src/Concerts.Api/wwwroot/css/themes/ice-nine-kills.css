@@ -56,7 +56,7 @@
 }
 
 /* red on red-black needs the deeper red and the bone on it */
-[data-theme="ice-nine-kills"] :is(.btn-primary, .topbar-nav a[aria-current="page"], .stage-jump button[aria-current], .chip[aria-pressed="true"], .segmented button[aria-pressed="true"], .kind-pick input:checked + span) {
+[data-theme="ice-nine-kills"] :is(.btn-primary, .topbar-nav a[aria-current="page"], .stage-jump button[aria-current], .chip[aria-pressed="true"], .segmented button[aria-pressed="true"]) {
     border-color: #a8141b;
     background: #a8141b;
     color: #fff6e4;

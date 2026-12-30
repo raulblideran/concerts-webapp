@@ -1,6 +1,7 @@
-// The add/edit form for a concert, shared by the popup form (js/admin.js) and the full page (js/edit-page.js): who
-// played and how good they were, when and where, the tour or festival, the ticket and the poster. "Find the show"
-// (setlist.fm, when the site has a key) and the venue search (OpenStreetMap) fill it in; every field can be typed too.
+// The add/edit form for a concert, shared by the popup form (js/admin.js) and the full page (js/edit-page.js). It's the
+// concert's ticket, filled in: who played and how good they were, when and where, the tour or festival, the price and
+// the poster. Adding one asks who you saw first, and the night you pick from their shows (setlist.fm, when the site has
+// a key) fills in the rest, with the address from OpenStreetMap. Every field can be typed too.
 // Needs auth.js, gigs.js and datepicker.js.
 
 (function () {
@@ -11,13 +12,13 @@
     const CURRENCIES = ["GBP", "EUR", "USD", "RON", "CHF", "DKK", "SEK", "NOK", "PLN", "CZK", "HUF", "CAD", "AUD", "JPY"];
 
     // Chips with a themed suggestion list (a native <datalist> popup can't be styled).
-    function chipInput(container, initial, suggestions, listId) {
+    function chipInput(container, initial, suggestions, listId, placeholder = "Type and press Enter") {
         const values = [...initial];
         container.className = "input chip-input";
         container.innerHTML = `<ul class="suggest hidden" id="${listId}" role="listbox"></ul>`;
         const list = container.querySelector(".suggest");
         const input = document.createElement("input");
-        input.placeholder = "Type and press Enter";
+        input.placeholder = placeholder;
         input.autocomplete = "off";
         input.setAttribute("role", "combobox");
         input.setAttribute("aria-autocomplete", "list");
@@ -239,7 +240,14 @@
         const rank = (x) => (of(x).toLowerCase().startsWith(s) ? 0 : of(x).toLowerCase().includes(s) ? 1 : 2);
         return list.filter((x) => rank(x) < 2).sort((a, b) => rank(a) - rank(b));
     };
-    const same = (a, b) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+    // one name however it's written, by the server's rule (Services/Names.cs): setlist.fm's "Guns N’ Roses" is "Guns N' Roses"
+    const nameKey = (name) => {
+        const plain = (name ?? "").trim().toLowerCase();
+        const words = plain.normalize("NFD").replace(/\p{Mn}|['’‘.]/gu, "").replace(/&/g, " and ").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        if (words.length > 1 && words[0] === "the" && words[1] !== "the") words.shift();
+        return words.join(" ") || plain;
+    };
+    const same = (a, b) => nameKey(a) === nameKey(b);
 
     // ---------- the poster, and the tour's or festival's logo ----------
 
@@ -276,7 +284,8 @@
     //   read      asPoster or asLogo
     //   words     { alt, fresh, own, stand, none } for its status line
     //   paste     whether a picture pasted anywhere in the form is for it
-    function pictureField(d, { key, saved, read, words, paste = false }) {
+    //   onTake    optional, when it's given one
+    function pictureField(d, { key, saved, read, words, paste = false, onTake }) {
         const part = (name) => d.$(`[data-${key}-${name}]`);
         const box = part("drop"), slot = part("slot"), status = part("status"), fileInput = part("file"), linkInput = part("url"), fetchButton = part("fetch");
         const state = { action: "keep", blob: null, url: null, note: "" }; // keep | set | remove
@@ -296,6 +305,7 @@
         };
         async function take(file) {
             if (!file?.type?.startsWith("image/")) return fail("That isn't a picture.");
+            onTake?.();
             problem = "";
             status.textContent = "Reading the picture…";
             try {
@@ -394,10 +404,48 @@
         };
     }
 
+    // ---------- the rating: a row of ten guitar picks, and one more ----------
+
+    // Click a pick (its left half for a half), or type the number beside them. Clicking the same one again clears it.
+    // An 11 is rare, so it can't be hit by accident: its pick only shows once there's a 10.
+    // The number is the real field; the picks are only another way to set it.
+    function pickRater(host, input) {
+        host.innerHTML = "<i></i>".repeat(11);
+        host.setAttribute("aria-hidden", "true");
+        const all = [...host.children];
+        all[10].title = "This one goes to 11";
+        const now = () => (input.value === "" ? null : Number(input.value));
+        const paint = (n) => {
+            input.style.setProperty("--len", Math.max(1, input.value.length));
+            all.forEach((el, i) => el.style.setProperty("--fill", `${Math.max(0, Math.min(1, (n ?? 0) - i)) * 100}%`));
+            host.classList.toggle("is-gold", n > 10);
+            host.classList.toggle("has-eleven", now() >= 10);
+        };
+        // null where the eleventh isn't showing
+        const at = (e) => {
+            const r = host.getBoundingClientRect();
+            const n = Math.max(0.5, Math.min(11, Math.ceil(((e.clientX - r.left) / r.width) * 22) / 2));
+            return n > 10 && !(now() >= 10) ? null : n;
+        };
+        host.addEventListener("pointermove", (e) => e.pointerType === "mouse" && paint(at(e) ?? now()));
+        host.addEventListener("pointerleave", () => paint(now()));
+        host.addEventListener("click", (e) => {
+            const n = at(e);
+            if (n == null) return;
+            input.value = n === now() ? "" : n;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        input.addEventListener("input", () => paint(now()));
+        paint(now());
+    }
+
+    const icon = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${path}" /></svg>`;
+
     // ---------- the form ----------
 
     /**
-     * Renders the form into container.
+     * Renders the form into container. Adding starts with one question, who you saw: their shows come up (setlist.fm),
+     * and the one you pick fills in the ticket, which is the form. With no key, or by hand, it goes straight to that.
      *   row        the concert to edit, or null to add one
      *   all        every concert: the bands, venues, tours and people it suggests
      *   list       "upcoming" when a new one is being added from the Upcoming page
@@ -406,13 +454,13 @@
      * Returns { isDirty, markClean }.
      */
     function mount(container, row, { all = [], list = "seen", onSaved, onCancel, pageLink } = {}) {
-        const isNew = !row;
+        const isNew = !row, ahead = list === "upcoming";
         const uid = Math.random().toString(36).slice(2, 8);
         // Field: a label tied to the first control in html (by name)
-        const f = (label, html, { cls = "", hint = "" } = {}) => {
+        const f = (label, html, { cls = "", after = "" } = {}) => {
             const name = html.match(/name="(\w+)"/)?.[1];
             const id = name ? `cf-${uid}-${name}` : "";
-            return `<div class="${cls}"><label class="label"${id ? ` for="${id}"` : ""}>${label}</label>${id ? html.replace(`name="${name}"`, `name="${name}" id="${id}"`) : html}${hint ? `<p class="field-hint">${hint}</p>` : ""}</div>`;
+            return `<div class="${cls}"><label class="label"${id ? ` for="${id}"` : ""}>${label}</label>${id ? html.replace(`name="${name}"`, `name="${name}" id="${id}"`) : html}${after}</div>`;
         };
         const v = (x) => (x == null ? "" : esc(x));
         const input = (name, value, attrs = "") => `<input name="${name}" class="input" value="${v(value)}" ${attrs}>`;
@@ -423,86 +471,119 @@
         const lastCurrency = [...all].sort((a, b) => b.id - a.id).find((r) => r.ticketPrice != null)?.currency ?? "GBP";
         const currency = row?.ticketPrice != null ? row.currency : row?.currency ?? lastCurrency;
         const festivalNow = row ? row.kind === "Festival" : false;
+        // the country most of your concerts were in: where to look first
+        const abroad = venues.filter((x) => x.countryCode).reduce((n, x) => n.set(x.countryCode, (n.get(x.countryCode) ?? 0) + 1), new Map());
+        const homeCode = [...abroad].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+        const home = homeCode && { code: homeCode, name: venues.find((x) => x.countryCode === homeCode).country ?? homeCode };
 
+        container.classList.add("concert-form");
         container.innerHTML = `
+            <div class="ticket-art" data-art aria-hidden="true"></div>
             <div data-error class="${CLS.error}" role="alert"></div>
-            <form class="editor" novalidate>
-                <div class="editor-poster" data-poster-drop>
-                    <div data-poster-slot class="poster-slot"></div>
-                    <p class="cover-status" data-poster-status role="status"></p>
-                    <label class="btn btn-small btn-block cover-attach">Choose a picture<input type="file" accept="image/*" class="sr-only" data-poster-file></label>
-                    <div class="cover-link"><input type="url" class="input" data-poster-url placeholder="Or paste its link" aria-label="Link to a picture"><button type="button" class="btn btn-small" data-poster-fetch>Get</button></div>
-                    <button type="button" class="btn btn-small btn-block hidden" data-poster-remove>Remove the poster</button>
-                    <button type="button" class="btn btn-small btn-block hidden" data-poster-undo>Undo</button>
-                </div>
-                <div class="stack">
-                    <fieldset class="kind-pick">
-                        <legend class="sr-only">Concert or festival</legend>
-                        <label><input type="radio" name="kind" value="Concert" ${festivalNow ? "" : "checked"}><span>Concert</span></label>
-                        <label><input type="radio" name="kind" value="Festival" ${festivalNow ? "checked" : ""}><span>Festival</span></label>
-                    </fieldset>
-                    ${f("Festival", input("festival", row?.festival?.name, `maxlength="300" placeholder="Download, Mad Cool, Electric Castle…"`), { cls: "only-festival" })}
 
-                    <fieldset class="lineup-edit">
-                        <legend class="label" data-lineup-legend></legend>
-                        <ol class="act-rows" data-acts></ol>
-                        <div class="act-add">
-                            <button type="button" class="btn btn-small" data-add-act></button>
-                            <button type="button" class="btn btn-small hidden" data-find>Find the show on setlist.fm</button>
+            <section class="ask hidden" data-ask>
+                <label class="ask-question" for="ask-${uid}">Who did you see?</label>
+                <input class="ask-band" id="ask-${uid}" data-ask-band maxlength="200" placeholder="Band or artist" enterkeyhint="search">
+                <div class="ask-found hidden" data-ask-found>
+                    <div class="ask-narrow">
+                        ${home ? `<div class="ask-places" role="group" aria-label="Where"><button type="button" data-place="${esc(home.code)}" aria-pressed="true">${esc(home.name)}</button><button type="button" data-place="" aria-pressed="false">Everywhere</button></div>` : ""}
+                        <input class="input" data-ask-year type="number" min="1950" max="2200" placeholder="Any year" aria-label="Year">
+                        <input class="input" data-ask-city maxlength="100" placeholder="Any city" aria-label="City">
+                    </div>
+                    <div data-ask-results aria-live="polite"></div>
+                </div>
+                <p class="ask-foot"><span data-ask-why></span> <button type="button" class="link" data-by-hand>Fill it in yourself</button></p>
+            </section>
+
+            <form class="fill hidden" novalidate>
+                <div class="fill-main">
+                    <div class="fill-front">
+                        <fieldset class="fill-kind">
+                            <legend class="sr-only">Concert or festival</legend>
+                            <label><input type="radio" name="kind" value="Concert" ${festivalNow ? "" : "checked"}><span>Concert</span></label>
+                            <label><input type="radio" name="kind" value="Festival" ${festivalNow ? "checked" : ""}><span>Festival</span></label>
+                        </fieldset>
+                        <div class="ticket-bill"><p class="modal-title" data-mark></p><p class="modal-tour" data-tour-mark></p></div>
+                    </div>
+                    <p class="fill-from hidden" data-from role="status"></p>
+
+                    <div class="fill-print">
+                        <div class="fill-when">
+                            ${f("Date", `<input name="date" data-date class="input" value="${v(row?.date)}">`, { cls: "not-year-only" })}
+                            ${f("Last day", `<input name="endDate" data-date class="input" value="${v(row?.endDate)}">`, { cls: "only-festival not-year-only" })}
+                            ${f("Year", input("year", row && !row.date ? row.year : "", `type="number" min="1950" max="2200" placeholder="2019"`), { cls: "only-year-only" })}
+                            <button type="button" class="link fill-small" data-year-only></button>
                         </div>
-                        <div class="finder hidden" data-finder>
-                            <div class="finder-ask">
-                                <div><label class="label" for="cf-${uid}-fy">Year</label><input id="cf-${uid}-fy" class="input" type="number" min="1950" max="2200" data-find-year></div>
-                                <div><label class="label" for="cf-${uid}-fc">City, if you know it</label><input id="cf-${uid}-fc" class="input" maxlength="100" data-find-city></div>
-                                <button type="button" class="btn" data-find-go>Search</button>
+                        <div class="fill-where">
+                            ${f("Venue", input("venue", row?.venue?.name, `maxlength="200" placeholder="${ahead ? "Where is it?" : "Where was it?"}"`))}
+                            <p class="fill-small" data-venue-line></p>
+                            <div class="hidden" data-venue-results aria-live="polite"></div>
+                            <div class="fill-address hidden" data-venue-fields>
+                                ${f("Street", input("street", "", `maxlength="300"`))}
+                                ${f("City", input("city", "", `maxlength="200"`))}
+                                ${f("Postcode", input("postcode", "", `maxlength="20"`))}
+                                ${f("Country", input("country", "", `maxlength="100"`))}
                             </div>
-                            <div data-find-results aria-live="polite"></div>
+                        </div>
+                        ${f("Tour", input("tour", row?.tour?.name, `maxlength="300" placeholder="If it had a name"`), { cls: "fill-event only-concert", after: `<p class="fill-small hidden" data-tour-hint role="status"></p>` })}
+                        ${f("Festival", input("festival", row?.festival?.name, `maxlength="300" placeholder="Download, Mad Cool, Electric Castle…"`), { cls: "fill-event only-festival" })}
+                    </div>
+
+                    <fieldset class="fill-lineup">
+                        <legend class="fill-head" data-lineup-legend></legend>
+                        <ol class="act-rows" data-acts></ol>
+                        <div class="fill-add">
+                            <button type="button" class="add-link" data-add-act>${icon("M10 4v12M4 10h12")}<span></span></button>
+                            <button type="button" class="link hidden" data-find>${isNew ? "Look for the night on setlist.fm" : "Fill it in from setlist.fm"}</button>
                         </div>
                     </fieldset>
 
-                    <div class="row row-3 when-row">
-                        ${f("Date", `<input name="date" data-date class="input" value="${v(row?.date)}">`)}
-                        ${f("Last day", `<input name="endDate" data-date class="input" value="${v(row?.endDate)}">`, { cls: "only-festival" })}
-                        ${f("Year, if that's all you know", input("year", row && !row.date ? row.year : "", `type="number" min="1950" max="2200" placeholder="2019"`), { cls: "only-dateless" })}
-                    </div>
+                    ${f("Notes", `<textarea name="notes" rows="2" maxlength="4000" class="input" placeholder="What you'll want to remember">${v(row?.notes)}</textarea>`, { cls: "fill-notes" })}
 
-                    <div class="venue-edit">
-                        ${f("Venue", `<div class="venue-ask">${input("venue", row?.venue?.name, `maxlength="200" placeholder="Name, and the city if it's a common one"`)}<button type="button" class="btn" data-venue-go>Look it up</button></div>`)}
-                        <div class="venue-results hidden" data-venue-results aria-live="polite"></div>
-                        <p class="venue-known hidden" data-venue-known></p>
-                        <div class="row row-4 venue-fields" data-venue-fields>
-                            ${f("Street", input("street", "", `maxlength="300"`))}
-                            ${f("City", input("city", "", `maxlength="200"`))}
-                            ${f("Postcode", input("postcode", "", `maxlength="20"`))}
-                            ${f("Country", input("country", "", `maxlength="100"`))}
+                    <details class="fill-extras" ${row?.posterUrl || row?.name ? "open" : ""}>
+                        <summary>Poster, logo and another name</summary>
+                        <div class="extra" data-poster-drop>
+                            <div data-poster-slot class="poster-slot"></div>
+                            <div class="extra-tools">
+                                <h4>Poster</h4>
+                                <p class="cover-status" data-poster-status role="status"></p>
+                                <label class="btn btn-small cover-attach">Choose a picture<input type="file" accept="image/*" class="sr-only" data-poster-file></label>
+                                <div class="cover-link"><input type="url" class="input" data-poster-url placeholder="Or paste its link" aria-label="Link to a picture"><button type="button" class="btn btn-small" data-poster-fetch>Get</button></div>
+                                <button type="button" class="btn btn-small hidden" data-poster-remove>Remove the poster</button>
+                                <button type="button" class="btn btn-small hidden" data-poster-undo>Undo</button>
+                            </div>
                         </div>
-                    </div>
-
-                    ${f("Tour", input("tour", row?.tour?.name, `maxlength="300"`), { cls: "only-concert" })}
-                    <div class="logo-edit hidden" data-logo-drop>
-                        <div data-logo-slot class="logo-slot"></div>
-                        <div class="logo-tools">
-                            <p class="cover-status" data-logo-status role="status"></p>
-                            <label class="btn btn-small cover-attach">Choose a logo<input type="file" accept="image/*" class="sr-only" data-logo-file></label>
-                            <div class="cover-link"><input type="url" class="input" data-logo-url placeholder="Or paste its link" aria-label="Link to a logo"><button type="button" class="btn btn-small" data-logo-fetch>Get</button></div>
-                            <button type="button" class="btn btn-small hidden" data-logo-remove>Remove the logo</button>
-                            <button type="button" class="btn btn-small hidden" data-logo-undo>Undo</button>
+                        <div class="extra hidden" data-logo-drop>
+                            <div data-logo-slot class="logo-slot"></div>
+                            <div class="extra-tools">
+                                <h4 data-logo-head></h4>
+                                <p class="cover-status" data-logo-status role="status"></p>
+                                <label class="btn btn-small cover-attach">Choose a logo<input type="file" accept="image/*" class="sr-only" data-logo-file></label>
+                                <div class="cover-link"><input type="url" class="input" data-logo-url placeholder="Or paste its link" aria-label="Link to a logo"><button type="button" class="btn btn-small" data-logo-fetch>Get</button></div>
+                                <button type="button" class="btn btn-small hidden" data-logo-remove>Remove the logo</button>
+                                <button type="button" class="btn btn-small hidden" data-logo-undo>Undo</button>
+                            </div>
                         </div>
-                    </div>
-
-                    <div class="row row-3">
-                        ${f("Ticket price", `<div class="price-ask"><input name="ticketPrice" type="number" min="0" step="0.01" class="input" value="${v(row?.ticketPrice)}" placeholder="0.00"><select name="currency" class="input" aria-label="Currency">${[...new Set([currency, ...CURRENCIES])].map((c) => `<option ${c === currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>`)}
-                        ${f("The whole night, out of 10", input("rating", row?.rating, `type="number" min="0" max="11" step="0.5" placeholder="?"`), { cls: "only-past", hint: "11 is for the best nights of your life." })}
-                        <div><span class="label">Who with</span><div data-companions data-label="Add who you went with"></div></div>
-                    </div>
-                    ${f("Notes", `<textarea name="notes" rows="3" maxlength="4000" class="input" placeholder="What you'll want to remember">${v(row?.notes)}</textarea>`)}
-                    ${f("Call it something else", input("name", row?.name, `maxlength="300" placeholder="Leave empty to use the ${festivalNow ? "festival's" : "headliner's"} name"`))}
-                    <div class="actions">
-                        ${pageLink ? `<a href="${esc(pageLink)}" class="btn push" title="Open this form on its own page">Open as page</a>` : ""}
-                        <button type="button" data-cancel class="btn">Cancel</button>
-                        <button type="submit" class="btn btn-primary">${isNew ? "Add concert" : "Save changes"}</button>
-                    </div>
+                        ${f("Call it something else", input("name", row?.name, `maxlength="300" placeholder="Empty: the band's or festival's name"`))}
+                    </details>
                 </div>
+
+                <aside class="fill-stub">
+                    <div class="fill-stub-in">
+                        <div class="fill-night only-past">
+                            <label class="label" for="cf-${uid}-rating" data-night></label>
+                            <span class="night-figure"><input name="rating" id="cf-${uid}-rating" class="input" type="number" min="0" max="11" step="0.5" value="${v(row?.rating)}" placeholder="?"><small>/10</small></span>
+                            <span class="picks" data-night-picks></span>
+                        </div>
+                        <div><span class="label">${ahead ? "Going with" : "Who with"}</span><div data-companions data-label="Add who you went with"></div></div>
+                        ${f("Ticket price", `<div class="price-ask"><input name="ticketPrice" type="number" min="0" step="0.01" class="input" value="${v(row?.ticketPrice)}" placeholder="0.00"><select name="currency" class="input" aria-label="Currency">${[...new Set([currency, ...CURRENCIES])].map((c) => `<option ${c === currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>`)}
+                        <div class="fill-actions">
+                            <button type="submit" class="btn btn-primary">${isNew ? "Add concert" : "Save changes"}</button>
+                            <button type="button" data-cancel class="btn">Cancel</button>
+                            ${pageLink ? `<a href="${esc(pageLink)}" class="link" title="Open this form on its own page">Open as page</a>` : ""}
+                        </div>
+                    </div>
+                </aside>
             </form>`;
 
         const d = {
@@ -519,14 +600,16 @@
         d.error("");
         const form = d.$("form");
         form.querySelectorAll("[data-date]").forEach(DatePicker.attach);
-        const companions = chipInput(d.$("[data-companions]"), row?.companions ?? [], unique(all.flatMap((r) => r.companions)), `companions-${uid}`);
+        pickRater(d.$("[data-night-picks]"), form.rating);
+        const companions = chipInput(d.$("[data-companions]"), row?.companions ?? [], unique(all.flatMap((r) => r.companions)), `companions-${uid}`, "Add a name");
         const isFestival = () => form.kind.value === "Festival";
         const poster = pictureField(d, {
             key: "poster",
             saved: () => row?.posterUrl ?? null,
             read: asPoster,
-            words: { alt: "The poster", fresh: "Your new poster: it's kept when you save.", own: "Your own poster.", stand: "The headliner's photo stands in until you add a poster.", none: "Add the poster, or a photo of your ticket." },
+            words: { alt: "The poster", fresh: "Your new poster: it's kept when you save.", own: "Your own poster.", stand: "The headliner's photo stands in until you add one.", none: "The poster, or a photo of your ticket." },
             paste: true,
+            onTake: () => (d.$(".fill-extras").open = true),
         });
         // The logo is the tour's or the festival's, so every concert of it has it: the one the name in the box has now
         const eventKind = () => (isFestival() ? "festival" : "tour");
@@ -542,6 +625,8 @@
 
         const actRows = d.$("[data-acts]");
         const acts = () => [...actRows.children].map((li) => li.act);
+        const named = () => acts().filter((a) => a.name);
+        const leadAct = () => named().find((a) => a.role === "Headliner") ?? named()[0];
         const knownBand = (name) => bands.find((b) => same(b.name, name));
         const bandItems = (q) => matching(bands, q, (b) => b.name).map((b) => ({ label: b.name, image: b.photoUrl ?? "", band: b }));
         const moreBands = async (q) => (await api("GET", `/api/lookup/bands?q=${encodeURIComponent(q)}`)).map((b) => ({ label: b.name, image: b.thumbUrl ?? "", thumb: b.thumbUrl }));
@@ -549,50 +634,58 @@
         function addAct(a = {}, { focus = false } = {}) {
             const li = document.createElement("li");
             li.className = "act-row";
-            const role = a.role ?? "Opener";
             li.innerHTML = `
                 <span class="act-photo" data-photo></span>
-                <input class="input" data-a="band" maxlength="200" value="${v(a.band?.name ?? a.name)}" placeholder="Band or artist" aria-label="Band or artist">
-                <select class="input" data-a="role" aria-label="Headliner or not"><option value="Headliner" ${role === "Headliner" ? "selected" : ""}>Headliner</option><option value="Opener" ${role === "Opener" ? "selected" : ""}>Opener</option></select>
-                <input class="input only-past" data-a="rating" type="number" min="0" max="11" step="0.5" value="${v(a.rating)}" placeholder="?/10" aria-label="Your rating out of 10">
+                <input class="input act-band" data-a="band" maxlength="200" value="${v(a.band?.name ?? a.name)}" placeholder="Band or artist" aria-label="Band or artist">
+                <button type="button" class="act-role" data-role></button>
+                <span class="act-days only-days" role="group" aria-label="Which day"></span>
+                <span class="act-rate only-past"><span class="picks" data-picks></span><input class="input" data-a="rating" type="number" min="0" max="11" step="0.5" value="${v(a.rating)}" placeholder="?" aria-label="Your rating out of 10"></span>
                 <span class="act-tools">
-                    <button type="button" class="tool" data-up title="Move up" aria-label="Move up"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5" /></svg></button>
-                    <button type="button" class="tool" data-down title="Move down" aria-label="Move down"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" /></svg></button>
-                    <button type="button" class="tool" data-remove title="Take off the line-up" aria-label="Take off the line-up"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+                    <button type="button" class="tool" data-note title="A note on their set" aria-label="A note on their set">${icon("M4 15.5V13L13 4l2.5 2.5-9 9H4Z")}</button>
+                    <button type="button" class="tool" data-up title="Move up" aria-label="Move up">${icon("m5 12 5-5 5 5")}</button>
+                    <button type="button" class="tool" data-down title="Move down" aria-label="Move down">${icon("m5 8 5 5 5-5")}</button>
+                    <button type="button" class="tool" data-remove title="Take off the line-up" aria-label="Take off the line-up">${icon("m5 5 10 10M15 5 5 15")}</button>
                 </span>
-                <span class="act-more">
-                    <select class="input only-days" data-a="day" aria-label="Which day"></select>
-                    <input class="input" data-a="notes" maxlength="2000" value="${v(a.notes)}" placeholder="Anything about their set" aria-label="Notes on their set">
-                </span>`;
+                <input class="input act-note${a.notes ? "" : " hidden"}" data-a="notes" maxlength="2000" value="${v(a.notes)}" placeholder="Anything about their set" aria-label="Notes on their set">`;
             const $a = (k) => li.querySelector(`[data-a="${k}"]`);
+            const roleButton = li.querySelector("[data-role]"), dayBox = li.querySelector(".act-days");
             let ids = { id: a.id ?? null, bandId: a.band?.id ?? null, for: a.band?.name ?? a.name ?? "", musicBrainzId: a.musicBrainzId ?? null, setlistFmId: a.setlistFmId ?? null, setlistFmUrl: a.setlistFmUrl ?? null };
-            let thumb = null;
+            let thumb = a.thumb ? { for: a.name, url: a.thumb } : null, role = a.role ?? "Opener", onDay = a.day ?? "";
             const photo = () => {
                 const name = $a("band").value;
                 const url = knownBand(name)?.photoUrl ?? (thumb && same(thumb.for, name) ? thumb.url : null);
                 li.querySelector("[data-photo]").innerHTML = url ? `<img src="${esc(url)}" alt="">` : name.trim() ? `<span aria-hidden="true">${esc(Gigs.initials(name.trim()))}</span>` : "";
-                standIn();
             };
             li.act = {
                 li,
+                found: !!a.found, // setlist.fm put it here: picking another night takes it off again
                 get name() { return $a("band").value.trim(); },
-                get role() { return $a("role").value; },
+                set name(n) {
+                    $a("band").value = n;
+                    photo();
+                },
+                get role() { return role; },
                 set role(r) {
-                    $a("role").value = r;
-                    $a("role").dispatchEvent(new Event("change"));
+                    role = r;
+                    const top = r === "Headliner";
+                    li.classList.toggle("is-top", top);
+                    roleButton.textContent = r;
+                    roleButton.title = top ? "Make them an opener" : "Make them a headliner";
                 },
                 get photo() { return li.querySelector("[data-photo] img")?.src ?? null; },
+                set thumb(url) {
+                    thumb = url ? { for: this.name, url } : null;
+                    photo();
+                },
+                get rated() { return $a("rating").value !== "" || $a("notes").value !== ""; },
                 take(more) {
                     ids = { ...ids, ...more, for: this.name };
                 },
                 days(options) {
-                    const select = $a("day"), was = select.value || a.day || "";
-                    select.innerHTML = `<option value="">Which day?</option>${options.map((o) => `<option value="${o}" ${o === was ? "selected" : ""}>${esc(Gigs.weekday(o))} ${Number(o.slice(8))}</option>`).join("")}`;
-                    if (!options.includes(was)) a.day = was || a.day; // the dates may still be being typed
-                    select.dispatchEvent(new Event("change"));
+                    dayBox.innerHTML = options.map((o) => `<button type="button" data-day="${o}" aria-pressed="${o === onDay}">${esc(Gigs.weekday(o).slice(0, 3))} ${Number(o.slice(8))}</button>`).join("");
                 },
                 // null for a row left empty. Another band in the box is another band: the old one's ids go
-                value(past, festivalDays) {
+                value(past, days) {
                     const name = this.name;
                     if (!name) return null;
                     const keep = same(name, ids.for);
@@ -602,8 +695,8 @@
                         band: name,
                         audioDbId: null,
                         musicBrainzId: keep ? ids.musicBrainzId : null,
-                        role: this.role,
-                        day: festivalDays ? $a("day").value || null : null,
+                        role,
+                        day: days.includes(onDay) ? onDay : null,
                         rating: past ? numOrNull($a("rating").value) : null,
                         notes: text($a("notes").value),
                         setlistFmId: keep ? ids.setlistFmId : null,
@@ -611,6 +704,7 @@
                     };
                 },
             };
+            li.act.role = role;
             actRows.append(li);
             const box = $a("band");
             box.addEventListener("input", photo);
@@ -618,14 +712,37 @@
                 own: bandItems,
                 more: moreBands,
                 onPick(item) {
-                    thumb = item.thumb ? { for: item.label, url: item.thumb } : null;
-                    photo();
+                    li.act.thumb = item.thumb;
+                    refreshShape();
                 },
             });
+            // Enter goes on to the next band, for typing in a whole bill
+            box.addEventListener("entered", () => {
+                if (!li.act.name) return;
+                const next = li.nextElementSibling;
+                if (next) next.querySelector('[data-a="band"]').focus();
+                else addAct({ role: "Opener", day: onDay }, { focus: true });
+                refreshShape();
+            });
+            pickRater(li.querySelector("[data-picks]"), $a("rating"));
+            roleButton.onclick = () => {
+                li.act.role = role === "Headliner" ? "Opener" : "Headliner";
+                refreshShape();
+            };
+            dayBox.onclick = (e) => {
+                const b = e.target.closest("[data-day]");
+                if (!b) return;
+                onDay = onDay === b.dataset.day ? "" : b.dataset.day;
+                dayBox.querySelectorAll("[data-day]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.day === onDay)));
+            };
+            li.querySelector("[data-note]").onclick = () => {
+                $a("notes").classList.remove("hidden");
+                $a("notes").focus();
+            };
             const move = (to, before) => {
                 if (!to) return;
                 actRows.insertBefore(before ? li : to, before ? to : li);
-                standIn();
+                refreshShape();
             };
             li.querySelector("[data-up]").onclick = () => move(li.previousElementSibling, true);
             li.querySelector("[data-down]").onclick = () => move(li.nextElementSibling, false);
@@ -634,33 +751,37 @@
                 li.remove();
                 if (!actRows.children.length) addAct({ role: "Headliner" });
                 (next ?? actRows.firstElementChild)?.querySelector('[data-a="band"]')?.focus();
-                standIn();
+                refreshShape();
             };
-            $a("role").addEventListener("change", () => standIn());
             photo();
             if (focus) box.focus();
             return li.act;
-        }
-        // the headliner's photo is the cover until there's a poster
-        function standIn() {
-            const list = acts().filter((a) => a.name);
-            poster.standIn((list.find((a) => a.role === "Headliner") ?? list[0])?.photo);
         }
         d.$("[data-add-act]").onclick = () => {
             addAct({ role: "Opener" }, { focus: true });
             refreshShape();
         };
+        // a photo for the bands the site doesn't have yet, one after the other
+        async function findPhotos() {
+            for (const a of named().filter((x) => !x.photo)) {
+                const name = a.name, hit = await moreBands(name).then((l) => l.find((x) => same(x.label, name)), () => null);
+                if (hit?.thumb && a.name === name) a.thumb = hit.thumb;
+            }
+            refreshShape();
+        }
 
         // ---------- when, and what that changes in the form ----------
 
         const day = (name) => DatePicker.iso(form[name]);
+        let yearOnly = !!row && !row.date;
         const isPast = () => {
-            const date = day("date");
-            return date ? (day("endDate") && isFestival() ? day("endDate") : date) < Gigs.today() : !(Number(form.year.value) > new Date().getFullYear());
+            const date = yearOnly ? null : day("date");
+            if (date) return (day("endDate") && isFestival() ? day("endDate") : date) < Gigs.today();
+            return yearOnly && form.year.value ? Number(form.year.value) <= new Date().getFullYear() : !ahead;
         };
         function festivalDays() {
             const from = day("date"), to = day("endDate");
-            if (!isFestival() || !from || !to || to <= from) return [];
+            if (yearOnly || !isFestival() || !from || !to || to <= from) return [];
             const days = [], [y, m, dd] = from.split("-").map(Number);
             for (let i = 0; i < 32; i++) {
                 const iso = Gigs.isoOf(new Date(y, m - 1, dd + i));
@@ -669,18 +790,62 @@
             }
             return days;
         }
+        d.$("[data-year-only]").onclick = () => {
+            yearOnly = !yearOnly;
+            refreshShape();
+            (yearOnly ? form.year : form.date).focus();
+        };
+
+        // ---------- the ticket as it'll look: the band's picture, and the logo or the name ----------
+
+        const longClass = (name) => (name.length > 26 ? "is-very-long" : name.length > 13 ? "is-long" : "");
+        let drawn = {};
+        function redrawTicket() {
+            const asking = !d.$("[data-ask]").classList.contains("hidden");
+            const lead = asking ? askLead() : leadAct() && { name: leadAct().name, photo: leadAct().photo };
+            const band = lead && knownBand(lead.name);
+            const wide = band?.artUrl, src = wide ?? band?.photoUrl ?? lead?.photo;
+            const art = src ? `<img src="${esc(src)}" alt="" draggable="false">` : "";
+            if (art !== drawn.art) {
+                const el = d.$("[data-art]");
+                el.className = `ticket-art${!src ? " is-empty" : wide ? "" : " is-portrait"}`;
+                el.innerHTML = drawn.art = art;
+            }
+            const heads = named().filter((a) => a.role === "Headliner").map((a) => a.name);
+            const own = text(form.name.value), event = text(form[eventKind()].value);
+            const mark = own ? { name: own }
+                : isFestival() ? event && { name: event, logoUrl: eventNow()?.logoUrl }
+                : heads.length === 1 ? { name: heads[0], logoUrl: knownBand(heads[0])?.logoUrl }
+                : heads.length ? { name: Gigs.listText(heads) } : leadAct() && { name: leadAct().name };
+            const title = mark ? Gigs.logo(mark) || esc(mark.name) : isNew ? "Your ticket" : "";
+            if (title !== drawn.title) {
+                const el = d.$("[data-mark]");
+                el.className = `modal-title${mark?.logoUrl ? " has-logo" : ""}${mark ? "" : " is-blank"} ${longClass(mark?.name ?? "")}`;
+                el.innerHTML = drawn.title = title;
+            }
+            const tour = isFestival() || !event ? "" : Gigs.logo({ name: event, logoUrl: eventNow()?.logoUrl });
+            if (tour !== drawn.tour) {
+                const el = d.$("[data-tour-mark]");
+                el.className = `modal-tour${tour ? " has-logo" : " hidden"}`;
+                el.innerHTML = drawn.tour = tour;
+            }
+            // the headliner's photo is the cover until there's a poster
+            if (leadAct()?.photo !== drawn.stand) poster.standIn((drawn.stand = leadAct()?.photo));
+        }
+
         let shape = "", eventShown = eventNow()?.id;
         function refreshShape() {
             const festival = isFestival(), days = festivalDays();
             form.classList.toggle("is-festival", festival);
-            form.classList.toggle("is-dated", !!form.date.value.trim());
+            form.classList.toggle("is-year-only", yearOnly);
             form.classList.toggle("is-ahead", !isPast()); // nothing to rate yet
             form.classList.toggle("has-days", days.length > 0);
-            d.$("[data-lineup-legend]").textContent = festival ? "Who you saw" : "Line-up";
-            d.$("[data-add-act]").textContent = festival ? "Add a band" : "Add an opener";
-            const logoBox = d.$("[data-logo-drop]"), under = form[eventKind()].closest(festival ? ".only-festival" : ".only-concert");
-            if (logoBox.previousElementSibling !== under) under.after(logoBox);
-            logoBox.classList.toggle("hidden", !text(form[eventKind()].value));
+            d.$("[data-year-only]").textContent = yearOnly ? "I know the date" : "Only know the year?";
+            d.$("[data-lineup-legend]").textContent = festival ? (isPast() ? "Who you saw" : "Who's playing") : "Line-up";
+            d.$("[data-add-act] span").textContent = festival ? "Add a band" : "Add an opener";
+            d.$("[data-night]").textContent = festival ? "The whole festival" : "The whole night";
+            d.$("[data-logo-head]").textContent = festival ? "The festival's logo" : "The tour's logo";
+            d.$("[data-logo-drop]").classList.toggle("hidden", !text(form[eventKind()].value));
             if (eventNow()?.id !== eventShown) {
                 eventShown = eventNow()?.id;
                 logo.moved();
@@ -688,6 +853,8 @@
             const next = `${days.join()}|${actRows.children.length}`;
             if (next !== shape) acts().forEach((a) => a.days(days));
             shape = next;
+            showFind();
+            redrawTicket();
         }
         for (const ev of ["input", "change"]) form.addEventListener(ev, refreshShape);
 
@@ -696,12 +863,27 @@
         const venueFields = ["street", "city", "postcode", "country"];
         const PLACE = ["region", "countryCode", "latitude", "longitude", "website", "capacity", "osmType", "osmId", "wikidataId"];
         let venue = { id: null, name: "", place: {} }; // what the name in the box stands for: one of the site's, or a place looked up
-        const knownVenue = (name, city) => venues.find((x) => same(x.name, name) && (!city || same(x.city, city)));
+        const holds = (a, b) => a.toLowerCase().includes(b.toLowerCase());
+        // setlist.fm says "Motorpoint Arena", in Nottingham, for the site's "Motorpoint Arena Nottingham"
+        const knownVenue = (name, city) =>
+            venues.find((x) => same(x.name, name) && (!city || same(x.city, city)))
+            ?? (city && venues.find((x) => same(x.city, city) && (holds(x.name, name) || holds(name, x.name)))) ?? null;
         function showVenue() {
             const known = venue.id ? venues.find((x) => x.id === venue.id) ?? row?.venue : null;
-            d.$("[data-venue-known]").classList.toggle("hidden", !known);
-            d.$("[data-venue-fields]").classList.toggle("hidden", !!known || !form.venue.value.trim());
-            if (known) d.$("[data-venue-known]").textContent = Gigs.address(known) || "No address yet. You can add it on the Venues page.";
+            const line = d.$("[data-venue-line]"), fields = d.$("[data-venue-fields]");
+            const name = form.venue.value.trim();
+            if (known || !name) fields.classList.add("hidden");
+            const typing = !fields.classList.contains("hidden");
+            const address = Gigs.address(known ?? Object.fromEntries(venueFields.map((k) => [k, form[k].value.trim()])));
+            line.innerHTML = !name || typing ? ""
+                : known ? esc(address || "No address yet. You can add it on the Venues page.")
+                : `${address ? `${esc(address)} ` : ""}<button type="button" class="link" data-look>${address ? "Not that one?" : "Look up the address"}</button> <button type="button" class="link" data-type>${address ? "Change it" : "Type it in"}</button>`;
+            line.querySelector("[data-look]")?.addEventListener("click", () => lookUpVenue());
+            line.querySelector("[data-type]")?.addEventListener("click", () => {
+                fields.classList.remove("hidden");
+                showVenue();
+                form.street.focus();
+            });
         }
         function useVenue(x) {
             venue = { id: x.id ?? null, name: x.name, place: x.id ? {} : Object.fromEntries(PLACE.map((k) => [k, x[k] ?? null])) };
@@ -710,7 +892,6 @@
             d.$("[data-venue-results]").classList.add("hidden");
             showVenue();
         }
-        if (row?.venue) useVenue(row.venue);
         form.venue.addEventListener("input", () => {
             if (!same(form.venue.value, venue.name)) {
                 const known = venues.filter((x) => same(x.name, form.venue.value));
@@ -722,8 +903,7 @@
             own: (q) => matching(venues, q, (x) => x.name).map((x) => ({ label: x.name, hint: x.city ?? "", venue: x })),
             onPick: (item) => useVenue(item.venue),
         });
-        form.venue.addEventListener("entered", () => lookUpVenue());
-        d.$("[data-venue-go]").onclick = () => lookUpVenue();
+        form.venue.addEventListener("entered", () => !venue.id && lookUpVenue());
 
         // OpenStreetMap, only when asked: it doesn't allow a search on every key
         async function lookUpVenue({ quietly = false } = {}) {
@@ -731,19 +911,22 @@
             if (!name) return form.venue.focus();
             const box = d.$("[data-venue-results]");
             box.classList.remove("hidden");
-            box.innerHTML = `<p class="muted pulse">Looking it up…</p>`;
+            box.innerHTML = `<p class="fill-small pulse">Looking up its address…</p>`;
             const city = form.city.value.trim();
+            const mine = () => same(form.venue.value, name) && !venue.id; // it's still about this place
             try {
                 const found = await api("GET", `/api/lookup/venues?q=${encodeURIComponent([name, name.toLowerCase().includes(city.toLowerCase()) ? "" : city].filter(Boolean).join(", "))}`);
+                if (!mine()) return box.classList.add("hidden");
                 // the show's own venue, found by its name: no need to ask
                 const exact = quietly && found.filter((x) => same(x.name, name) && (!city || same(x.city, city)));
                 if (exact?.length === 1) return useVenue(exact[0]);
+                if (quietly && !found.length) return box.classList.add("hidden");
                 box.innerHTML = found.length
-                    ? `<ul class="pick-list">${found.map((x, i) => `<li><button type="button" data-i="${i}"><strong>${esc(x.name)}</strong><span>${esc([Gigs.address(x), x.capacity ? `holds ${x.capacity.toLocaleString("en-GB")}` : ""].filter(Boolean).join(", "))}</span></button></li>`).join("")}</ul>`
-                    : `<p class="muted">Nothing by that name on the map. Add the city, or type the address below.</p>`;
+                    ? `<p class="fill-small">Which of these is it?</p><ul class="pick-list">${found.slice(0, 5).map((x, i) => `<li><button type="button" data-i="${i}"><strong>${esc(x.name)}</strong><span>${esc([Gigs.address(x), x.capacity ? `holds ${x.capacity.toLocaleString("en-GB")}` : ""].filter(Boolean).join(", "))}</span></button></li>`).join("")}</ul>`
+                    : `<p class="fill-small">Nothing by that name on the map. Add the city to it, or type the address in.</p>`;
                 box.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => useVenue(found[Number(b.dataset.i)])));
             } catch (e) {
-                box.innerHTML = `<p class="status-bad">${esc(e.message)}</p>`;
+                box.innerHTML = `<p class="fill-small status-bad">${esc(e.message)}</p>`;
             }
         }
         function venueValue() {
@@ -756,103 +939,250 @@
         // ---------- tour and festival ----------
 
         const tours = unique(all.map((r) => r.tour?.name)), festivals = unique(all.map((r) => r.festival?.name));
-        combo(form.tour, { own: (q) => matching(tours, q).map((label) => ({ label })) });
+        combo(form.tour, { own: (q) => matching(tours, q).map((label) => ({ label })), onPick: () => tourHint("") });
         combo(form.festival, { own: (q) => matching(festivals, q).map((label) => ({ label })) });
-
-        // ---------- find the show: setlist.fm fills in the date, the venue, the tour and who else played ----------
-
-        const finder = d.$("[data-finder]"), results = d.$("[data-find-results]");
-        const mainBand = () => (acts().find((a) => a.name && a.role === "Headliner") ?? acts().find((a) => a.name))?.name;
-        Gigs.setlistsOn().then((on) => d.$("[data-find]").classList.toggle("hidden", !on));
-        d.$("[data-find]").onclick = () => {
-            if (!finder.classList.toggle("hidden")) {
-                d.$("[data-find-year]").value ||= day("date")?.slice(0, 4) || form.year.value || new Date().getFullYear();
-                mainBand() ? findShows() : actRows.querySelector('[data-a="band"]').focus();
-                if (!mainBand()) results.innerHTML = `<p class="muted">Type the band's name first.</p>`;
-            }
+        const setTour = (name) => {
+            // the site's own spelling of it, so it's the same tour and keeps its logo ("A Work Of Art", not "… Tour 2025")
+            const plain = (s) => s.toLowerCase().replace(/\b(the|world|tour|\d{4})\b/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+            form.tour.value = tours.find((t) => same(t, name)) ?? (plain(name) && tours.find((t) => plain(t) === plain(name))) ?? name;
+            tourHint("");
         };
-        d.$("[data-find-go]").onclick = () => findShows();
-        finder.addEventListener("keydown", (e) => {
-            if (e.key !== "Enter" || !e.target.matches("input")) return;
-            e.preventDefault();
-            findShows();
+        function tourHint(html) {
+            const el = d.$("[data-tour-hint]");
+            el.innerHTML = html;
+            el.classList.toggle("hidden", !html);
+        }
+        form.tour.addEventListener("input", () => tourHint(""));
+        // setlist.fm doesn't name every night's tour. The shows around it may say; a one-off isn't on the tour, so it's only offered
+        async function askTour(band, date) {
+            const found = await api("GET", `/api/lookup/tour?band=${encodeURIComponent(band)}&date=${date}`).catch(() => null);
+            if (form.tour.value.trim() || day("date") !== date) return;
+            if (!found?.tour) return tourHint("setlist.fm has no tour name for this one.");
+            tourHint(`setlist.fm doesn't say. The shows around it were on ${esc(found.tour)}. <button type="button" class="link" data-use-tour>Use that</button>`);
+            d.$("[data-use-tour]").onclick = () => {
+                setTour(found.tour);
+                refreshShape();
+            };
+        }
+
+        // ---------- "Who did you see?": the band's shows, and the one you pick fills in the ticket ----------
+
+        const ask = d.$("[data-ask]"), askBand = d.$("[data-ask-band]"), results = d.$("[data-ask-results]");
+        const askYear = d.$("[data-ask-year]"), askCity = d.$("[data-ask-city]");
+        let shows = [], asked = 0, place = home?.code ?? "", askThumb = null;
+        const askLead = () => (askBand.value.trim() ? { name: askBand.value.trim(), photo: askThumb && same(askThumb.for, askBand.value) ? askThumb.url : null } : null);
+        let canAsk = false; // the site has a setlist.fm key
+        const showFind = () => d.$("[data-find]").classList.toggle("hidden", !canAsk || !isPast() || !d.$("[data-from]").classList.contains("hidden"));
+        Gigs.setlistsOn().then((on) => {
+            canAsk = on;
+            showFind();
+            if (!on && !ask.classList.contains("hidden")) byHand();
         });
-        let shows = [];
+
+        function showAsk(on) {
+            ask.classList.toggle("hidden", !on);
+            form.classList.toggle("hidden", on);
+            container.classList.toggle("is-asking", on);
+            redrawTicket();
+            container.closest(".panel, .modal-scroll")?.scrollTo?.({ top: 0 });
+            if (on) askBand.focus({ preventScroll: true });
+        }
+        const askWhy = (words, button) => {
+            d.$("[data-ask-why]").textContent = words;
+            d.$("[data-by-hand]").textContent = button;
+        };
+        askWhy(isNew ? "Next, you pick the night from their shows, or" : "", isNew ? "fill it in yourself" : "Back to the form");
+
+        combo(askBand, {
+            own: bandItems,
+            more: moreBands,
+            onPick(item) {
+                askThumb = item.thumb ? { for: item.label, url: item.thumb } : null;
+                chosenBand();
+            },
+        });
+        askBand.addEventListener("entered", () => askBand.value.trim() && chosenBand());
+        async function chosenBand() {
+            const name = askBand.value.trim();
+            redrawTicket();
+            if (!askLead().photo && !knownBand(name)?.photoUrl)
+                moreBands(name).then((l) => l.find((x) => same(x.label, name)), () => null).then((hit) => {
+                    if (!hit?.thumb) return;
+                    askThumb = { for: name, url: hit.thumb };
+                    redrawTicket();
+                });
+            askYear.value = askCity.value = "";
+            setPlace(home?.code ?? "");
+            findShows();
+        }
+        function setPlace(code) {
+            place = code;
+            d.$$("[data-place]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === code)));
+        }
+        d.$$("[data-place]").forEach((b) => (b.onclick = () => {
+            setPlace(b.dataset.place);
+            findShows();
+        }));
+        let narrowing = null;
+        for (const el of [askYear, askCity]) el.addEventListener("input", () => {
+            clearTimeout(narrowing);
+            if (el === askYear && askYear.value && !/^\d{4}$/.test(askYear.value)) return; // still typing it
+            narrowing = setTimeout(findShows, 450);
+        });
+
         async function findShows(page = 1) {
-            const band = mainBand();
-            if (!band) return (results.innerHTML = `<p class="status-bad">Type the band's name first.</p>`);
-            const params = new URLSearchParams({ band, year: d.$("[data-find-year]").value, page });
-            if (d.$("[data-find-city]").value.trim()) params.set("city", d.$("[data-find-city]").value.trim());
-            if (page === 1) results.innerHTML = `<p class="muted pulse">Asking setlist.fm…</p>`;
+            const band = askBand.value.trim(), mine = ++asked;
+            if (!band) return;
+            d.$("[data-ask-found]").classList.remove("hidden");
+            container.classList.add("has-found");
+            if (page === 1) results.innerHTML = `<p class="muted pulse">Looking for their shows…</p>`;
+            const params = new URLSearchParams({ band, page: String(page) });
+            if (place) params.set("country", place);
+            if (askYear.value) params.set("year", askYear.value);
+            if (askCity.value.trim()) params.set("city", askCity.value.trim());
             try {
                 const found = await api("GET", `/api/lookup/shows?${params}`);
+                if (mine !== asked) return;
                 shows = page === 1 ? found?.shows ?? [] : [...shows, ...found.shows];
-                results.innerHTML = shows.length
-                    ? `<ul class="pick-list">${shows.map((s, i) => `<li><button type="button" data-i="${i}"><strong>${esc(Gigs.longDate(s.date))}</strong><span>${esc([s.venue, s.city, s.country].filter(Boolean).join(", "))}${s.tour ? `<br>${esc(s.tour)}` : ""}</span></button></li>`).join("")}</ul>${found.more ? `<button type="button" class="btn btn-small" data-more>Show more</button>` : ""}<p class="setlist-credit">From <a class="link" href="https://www.setlist.fm/" target="_blank" rel="noopener">setlist.fm</a></p>`
-                    : `<p class="muted">Nothing for ${esc(band)} that year. Check the spelling and the year, or fill it in yourself.</p>`;
-                results.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => useShow(shows[Number(b.dataset.i)])));
-                results.querySelector("[data-more]")?.addEventListener("click", () => findShows(page + 1));
+                if (!shows.length && place && !askYear.value && !askCity.value) {
+                    setPlace(""); // never played there: everywhere, then
+                    return findShows();
+                }
+                drawShows(found.more, page);
             } catch (e) {
-                results.innerHTML = `<p class="status-bad">${esc(e.message)}</p>`;
+                if (mine === asked) results.innerHTML = `<p class="status-bad">${esc(e.message)}</p>`;
             }
         }
+        const seenAlready = (s) => all.find((r) => r !== row && r.acts.some((a) => same(a.band.name, s.band) && (a.day ?? r.date) === s.date));
+        function drawShows(more, page) {
+            askWhy(shows.length ? "Not there?" : "", isNew ? "Fill it in yourself" : "Back to the form");
+            if (!shows.length) return (results.innerHTML = `<p class="muted">setlist.fm has nothing for ${esc(askBand.value.trim())}${askYear.value || askCity.value || place ? " there or then. Try Everywhere, or another year" : ". Check the spelling"}.</p>`);
+            const today = Gigs.today();
+            let year = null;
+            results.innerHTML = `<ul class="show-list">${shows.map((s, i) => {
+                const head = s.date.slice(0, 4) !== year ? `<li class="show-year">${(year = s.date.slice(0, 4))}</li>` : "";
+                const mine = seenAlready(s), note = mine ? "In your diary" : s.date >= today ? "Coming up" : s.tour ?? "";
+                return `${head}<li><button type="button" data-i="${i}"${mine ? ' class="is-mine"' : ""}><span class="show-date">${esc(Gigs.shortDate(s.date).replace(/ \d{4}$/, ""))}</span><span class="show-where"><strong>${esc(s.venue ?? "Venue not known")}</strong> <span>${esc([s.city, place ? "" : s.country].filter(Boolean).join(", "))}</span></span><span class="show-tour">${esc(note)}</span></button></li>`;
+            }).join("")}</ul>${more ? `<button type="button" class="link" data-more>Show earlier ones</button>` : ""}<p class="setlist-credit">From <a class="link" href="https://www.setlist.fm/" target="_blank" rel="noopener">setlist.fm</a></p>`;
+            results.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => useShow(shows[Number(b.dataset.i)])));
+            results.querySelector("[data-more]")?.addEventListener("click", (e) => {
+                e.target.textContent = "Looking…";
+                findShows(page + 1);
+            });
+        }
+
+        // the ticket, with whoever was typed already on it
+        function byHand() {
+            const band = askLead();
+            if (band && isNew) {
+                const first = acts().find((a) => a.role === "Headliner") ?? acts()[0];
+                if (!first.name || first.fromAsk) {
+                    first.name = band.name;
+                    first.thumb = band.photo;
+                    first.fromAsk = true;
+                }
+                findPhotos();
+            }
+            fromLine("");
+            showAsk(false);
+            refreshShape();
+            if (isNew) (leadAct() ? form.date : actRows.querySelector('[data-a="band"]')).focus({ preventScroll: true });
+        }
+        d.$("[data-by-hand]").onclick = byHand;
+        d.$("[data-find]").onclick = () => {
+            askBand.value = leadAct()?.name ?? askBand.value;
+            showAsk(true);
+            if (!askBand.value.trim()) return;
+            const date = day("date");
+            askYear.value = date?.slice(0, 4) ?? form.year.value;
+            setPlace("");
+            findShows();
+        };
+
         const setDate = (name, iso) => {
             const [y, m, dd] = iso.split("-");
             form[name].value = `${dd}/${m}/${y}`;
             form[name].dispatchEvent(new Event("change", { bubbles: true }));
         };
+        function fromLine(words) {
+            const el = d.$("[data-from]");
+            el.innerHTML = words ? `${words} <button type="button" class="link" data-again>Pick another night</button>` : "";
+            el.classList.toggle("hidden", !words);
+            showFind();
+            el.querySelector("[data-again]")?.addEventListener("click", () => showAsk(true));
+        }
+
+        let filled = 0;
         async function useShow(s) {
+            const mine = ++filled;
+            // whoever the last night picked brought along, unless you've said something about them
+            acts().filter((a) => a.found && !a.rated).forEach((a) => a.li.remove());
+            acts().filter((a) => !a.name).forEach((a) => a.li.remove());
+            const inList = (name) => acts().find((a) => same(a.name, name));
+            const put = (o, role) => {
+                const was = inList(o.band), act = was ?? addAct({ name: knownBand(o.band)?.name ?? o.band, role, found: true, thumb: askThumb && same(askThumb.for, o.band) ? askThumb.url : null });
+                act.take({ musicBrainzId: o.musicBrainzId, setlistFmId: o.setlistId, setlistFmUrl: o.url });
+                return { act, added: !was };
+            };
+            const lead = put(s, "Headliner").act;
+            yearOnly = false;
             setDate("date", s.date);
-            if (s.tour) form.tour.value = s.tour;
-            const act = acts().find((a) => same(a.name, s.band)) ?? acts().find((a) => a.name);
-            act.take({ musicBrainzId: s.musicBrainzId, setlistFmId: s.setlistId, setlistFmUrl: s.url });
+            form.tour.value = "";
+            tourHint("");
+            if (s.tour) setTour(s.tour);
             const known = knownVenue(s.venue, s.city);
             if (known) useVenue(known);
-            else {
+            else if (s.venue) {
                 useVenue({ name: s.venue, city: s.city, country: s.country, countryCode: s.countryCode });
                 lookUpVenue({ quietly: true });
             }
-            results.innerHTML = `<p class="muted pulse">Looking for who else played…</p>`;
+            showAsk(false);
+            refreshShape();
+            fromLine("Looking for who else played…");
             try {
-                const others = (await api("GET", `/api/lookup/same-night?venueId=${encodeURIComponent(s.venueId)}&date=${s.date}`)) ?? [];
-                let added = 0;
-                for (const o of others) {
-                    if (same(o.band, s.band)) continue;
-                    let row = acts().find((a) => same(a.name, o.band));
-                    if (!row) {
-                        // an empty row is filled before another is added
-                        acts().filter((a) => !a.name).forEach((a) => a.li.remove());
-                        row = addAct({ name: o.band, role: "Opener" });
-                        added++;
-                    }
-                    row.take({ musicBrainzId: o.musicBrainzId, setlistFmId: o.setlistId, setlistFmUrl: o.url });
+                const others = ((await api("GET", `/api/lookup/same-night?venueId=${encodeURIComponent(s.venueId)}&date=${s.date}`)) ?? []).filter((o) => !same(o.band, s.band) && !same(o.band, "Various Artists"));
+                if (mine !== filled) return;
+                const added = others.map((o) => ({ o, ...put(o, "Opener") }));
+                // you may have asked for an opener: whoever played far longer was the headliner, and it was their tour.
+                // Not with a whole day's bands, where the longest set says little
+                const longest = added.filter((x) => x.added).sort((a, b) => b.o.songs - a.o.songs)[0];
+                if (isNew && lead.found && s.songs && others.length <= 6 && longest?.o.songs >= 10 && longest.o.songs > s.songs * 1.3) {
+                    longest.act.role = "Headliner";
+                    lead.role = "Opener";
+                    actRows.prepend(longest.act.li);
+                    form.tour.value = "";
+                    if (longest.o.tour) setTour(longest.o.tour);
                 }
-                results.innerHTML = `<p class="muted">${added ? `Filled in, with ${UI.plural(added, "opener")}. Check the order and take off anyone you missed.` : "Filled in. Nobody has listed the openers, so add them yourself."}</p>`;
+                fromLine(others.length ? "From setlist.fm. Take off anyone you missed." : "From setlist.fm. It doesn't list any openers, so add them if there were some.");
             } catch (e) {
-                results.innerHTML = `<p class="status-bad">Filled in, but not the openers: ${esc(e.message)}</p>`;
+                if (mine === filled) fromLine(`From setlist.fm, but not who else played: ${esc(e.message)}`);
             }
             refreshShape();
+            findPhotos();
+            if (!form.tour.value && leadAct()) askTour(leadAct().name, s.date);
         }
 
-        // ---------- the rows it opens with ----------
+        // ---------- what it opens with ----------
 
         if (row) row.acts.forEach((a) => addAct(a));
         else {
             addAct({ role: "Headliner" });
             addAct({ role: "Opener" });
         }
+        if (row?.venue) useVenue(row.venue);
+        showAsk(isNew && !ahead); // what's coming up isn't on setlist.fm yet
         refreshShape();
 
         // ---------- saving ----------
 
         function body() {
-            const past = isPast(), festival = isFestival(), days = festivalDays();
+            const past = isPast(), festival = isFestival(), days = festivalDays(), date = yearOnly ? null : day("date");
             return {
                 kind: form.kind.value,
                 name: text(form.name.value),
-                year: day("date") ? null : numOrNull(form.year.value),
-                date: day("date") ?? null,
-                endDate: festival ? day("endDate") ?? null : null,
+                year: date ? null : numOrNull(form.year.value),
+                date: date ?? null,
+                endDate: festival && date ? day("endDate") ?? null : null,
                 venue: venueValue(),
                 tour: festival ? null : text(form.tour.value),
                 festival: festival ? text(form.festival.value) : null,
@@ -861,7 +1191,7 @@
                 rating: past ? numOrNull(form.rating.value) : null,
                 companions: companions.peek(),
                 notes: text(form.notes.value),
-                acts: acts().map((a) => a.value(past, days.length > 0)).filter(Boolean),
+                acts: acts().map((a) => a.value(past, days)).filter(Boolean),
             };
         }
 
@@ -870,18 +1200,20 @@
         form.onsubmit = (e) => {
             e.preventDefault();
             companions.get();
-            const problem = (name, message) => {
-                form[name].focus();
+            const problem = (el, message) => {
+                el.focus();
                 d.error(message);
             };
-            if (day("date") === undefined) return problem("date", "That date isn't one. Use dd/mm/yyyy, or leave it empty and give the year.");
-            if (isFestival() && day("endDate") === undefined) return problem("endDate", "The last day isn't a date. Use dd/mm/yyyy.");
-            if (!day("date") && !form.year.value) return problem("date", "When was it? If you don't know the day, the year is enough.");
-            const bad = [...form.querySelectorAll('input[type="number"]')].find((i) => !i.validity.valid && i.offsetParent);
-            if (bad) {
-                bad.focus();
-                return d.error(bad.name === "rating" || bad.dataset.a === "rating" ? "Ratings go from 0 to 11, in halves." : "That number doesn't look right.");
+            if (!named().length) return problem(actRows.querySelector('[data-a="band"]'), "Who played? Add at least one band.");
+            if (yearOnly) {
+                if (!form.year.value) return problem(form.year, "Which year was it?");
+            } else {
+                if (day("date") === undefined) return problem(form.date, "That date isn't one. Use dd/mm/yyyy.");
+                if (isFestival() && day("endDate") === undefined) return problem(form.endDate, "The last day isn't a date. Use dd/mm/yyyy.");
+                if (!day("date")) return problem(form.date, "When was it? If you don't know the day, the year is enough: click “Only know the year?”.");
             }
+            const bad = [...form.querySelectorAll('input[type="number"]')].find((i) => !i.validity.valid && i.offsetParent);
+            if (bad) return problem(bad, bad.name === "rating" || bad.dataset.a === "rating" ? "Ratings go from 0 to 11, in halves." : "That number doesn't look right.");
             busy(d, form.querySelector("button[type=submit]"), async () => {
                 let saved = savedRow ? await api("PUT", `/api/concerts/${savedRow.id}`, body()) : await api("POST", "/api/concerts", body());
                 savedRow = saved;
@@ -908,7 +1240,11 @@
         const initial = snapshot();
         let clean = false;
         const markClean = () => (clean = true);
-        (isNew ? actRows.querySelector('[data-a="band"]') : form.querySelector("input:checked")).focus({ preventScroll: true });
+        if (isNew && ahead) actRows.querySelector('[data-a="band"]').focus({ preventScroll: true });
+        if (!isNew) {
+            container.tabIndex = -1; // into the popup, without marking a field
+            container.focus({ preventScroll: true });
+        }
         return { isDirty: () => !clean && snapshot() !== initial, markClean };
     }
 

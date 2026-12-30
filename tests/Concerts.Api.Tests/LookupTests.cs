@@ -138,10 +138,10 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
         Assert.Equal(before, app.Web.Asked.Count(u => u.Contains("nominatim")));
     }
 
-    private static string SetJson(string id, string band, string songs = "") => $$$$"""
-        {"id":"{{{{id}}}}","eventDate":"10-12-2025","artist":{"mbid":"","name":"{{{{band}}}}"},"url":"https://www.setlist.fm/setlist/x/2025/{{{{id}}}}.html",
+    private static string SetJson(string id, string band, string songs = "", string date = "10-12-2025", string tour = "A Work Of Art") => $$$$"""
+        {"id":"{{{{id}}}}","eventDate":"{{{{date}}}}","artist":{"mbid":"","name":"{{{{band}}}}"},"url":"https://www.setlist.fm/setlist/x/2025/{{{{id}}}}.html",
          "venue":{"id":"6bd6ca6e","name":"Motorpoint Arena","city":{"name":"Nottingham","country":{"code":"GB","name":"United Kingdom"}}},
-         "tour":{"name":"A Work Of Art"},"sets":{"set":[{{{{songs}}}}]}}
+         "tour":{"name":"{{{{tour}}}}"},"sets":{"set":[{{{{songs}}}}]}}
         """;
 
     [Fact]
@@ -159,6 +159,42 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
 
         var night = await app.Editor.GetFromJsonAsync<List<JsonElement>>($"/api/lookup/same-night?venueId={show.Str("venueId")}&date={show.Str("date")}");
         Assert.Equal(["Show Band", "TX2", "Creeper"], night!.Select(s => s.Str("band")));
+    }
+
+    [Fact]
+    public async Task A_bands_shows_can_be_asked_for_by_country_with_no_year()
+    {
+        app.Web.Json($"{Setlist}search/setlists?artistName=Home%20Band&countryCode=GB&p=1",
+            $$"""{"itemsPerPage":20,"page":1,"total":2,"setlist":[{{SetJson("hb1", "Home Band")}},{{SetJson("hb2", "Home Band", date: "05-07-2023", tour: "")}}]}""");
+        var page = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/shows?band=Home%20Band&country=GB");
+        Assert.Equal(["2025-12-10", "2023-07-05"], page.Items("shows").Select(s => s.Str("date")));
+        Assert.False(page.GetProperty("more").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.Editor.GetAsync("/api/lookup/shows?band=Home%20Band&year=12")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Agree Band", "01-07-2023", "Loud", "09-07-2023", "Loud", "Loud")]
+    [InlineData("Differ Band", "01-07-2023", "Loud", "09-07-2023", "Louder", null)]
+    [InlineData("Far Band", "01-03-2023", "Loud", "09-07-2023", "Loud", null)]
+    [InlineData("Last Band", "30-06-2023", "Loud", "01-07-2023", "Loud", null)] // the tour was over
+    [InlineData("Unnamed Band", "01-07-2023", "", "09-07-2023", "", null)]
+    public async Task A_night_with_no_tour_is_offered_the_one_the_shows_around_it_were_on(string band, string before, string tourBefore, string after, string tourAfter, string? offered)
+    {
+        app.Web.Json($"{Setlist}search/setlists?artistName={Uri.EscapeDataString(band)}&year=2023&p=1",
+            $$"""{"itemsPerPage":20,"page":1,"total":3,"setlist":[{{SetJson("ar1", band, date: after, tour: tourAfter)}},{{SetJson("ar2", band, date: "05-07-2023", tour: "")}},{{SetJson("ar3", band, date: before, tour: tourBefore)}}]}""");
+        var answer = await app.Editor.GetFromJsonAsync<JsonElement>($"/api/lookup/tour?band={Uri.EscapeDataString(band)}&date=2023-07-05");
+        Assert.Equal(offered, answer.GetProperty("tour").GetString());
+    }
+
+    [Fact]
+    public async Task The_shows_around_a_night_can_be_on_the_next_page()
+    {
+        app.Web.Json($"{Setlist}search/setlists?artistName=Busy%20Band&year=2023&p=1",
+            $$"""{"itemsPerPage":20,"page":1,"total":22,"setlist":[{{SetJson("bb1", "Busy Band", date: "20-07-2023", tour: "Other")}},{{SetJson("bb2", "Busy Band", date: "07-07-2023", tour: "Loud")}}]}""");
+        app.Web.Json($"{Setlist}search/setlists?artistName=Busy%20Band&year=2023&p=2",
+            $$"""{"itemsPerPage":20,"page":2,"total":22,"setlist":[{{SetJson("bb3", "Busy Band", date: "03-07-2023", tour: "Loud")}},{{SetJson("bb4", "Busy Band", date: "01-05-2023", tour: "Older")}}]}""");
+        var answer = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/tour?band=Busy%20Band&date=2023-07-05");
+        Assert.Equal("Loud", answer.GetProperty("tour").GetString());
     }
 
     [Fact]

@@ -1029,155 +1029,641 @@
     font-weight: 600;
 }
 
-/* ---------- the form ---------- */
+/* ---------- the form: the ticket, being filled in (js/concert-form.js) ---------- */
 
-.editor:not(.is-festival) .only-festival,
-.editor.is-festival .only-concert,
-.editor.is-dated .only-dateless,
-.editor.is-ahead .only-past,
-.editor:not(.has-days) .only-days {
+.panel:has(.concert-form) {
+    max-width: 1080px;
+    padding: 0;
+}
+
+/* the ticket has the band's name on it; the words are for screen readers */
+.panel:has(.concert-form) > .panel-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+}
+
+.dialog-layer .panel:has(.concert-form) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.panel:has(.concert-form) > .close {
+    z-index: 40;
+}
+
+/* the question alone is a small popup; it grows into the ticket from the top, so what you typed stays put */
+.dialog-layer:has(.concert-form) {
+    align-items: flex-start;
+}
+
+.dialog-layer .panel:has(.is-asking:not(.has-found)) {
+    margin-top: 11vh;
+}
+
+.dialog-layer .panel:has(.concert-form) {
+    transition: margin-top 0.25s ease;
+}
+
+.concert-form {
+    --art-h: 270px;
+    --stub-w: 272px;
+    position: relative;
+    isolation: isolate;
+    outline: none;
+}
+
+.concert-form > [role="alert"] {
+    position: sticky;
+    top: 12px;
+    z-index: 35;
+    margin: 12px 70px 12px 34px;
+    background: color-mix(in srgb, var(--danger) 18%, var(--surface));
+}
+
+.concert-form .ticket-art {
+    transition: opacity 0.3s ease;
+}
+
+.concert-form .ticket-art.is-empty {
+    opacity: 0;
+}
+
+/* fields are printed on the ticket: a line to write on, no box */
+.concert-form .input {
+    min-height: 0;
+    padding: 3px 0 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line-strong);
+    border-radius: 0;
+    background-color: transparent;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.concert-form .input::placeholder {
+    font-weight: 400;
+    color: var(--ink-3);
+}
+
+.concert-form .input:hover {
+    border-bottom-color: var(--ink-2);
+}
+
+.concert-form :is(.input:focus, .chip-input:focus-within) {
+    outline: none;
+    border-bottom-color: var(--accent);
+    box-shadow: 0 1px 0 var(--accent);
+}
+
+.concert-form .input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.concert-form .input[type="number"]::-webkit-inner-spin-button,
+.concert-form .input[type="number"]::-webkit-outer-spin-button {
     display: none;
 }
 
-.editor fieldset {
+.concert-form textarea.input {
+    font-size: 16px;
+    font-weight: 400;
+}
+
+.concert-form .label {
+    margin-bottom: 1px;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.fill-small {
+    margin: 6px 0 0;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--ink-2);
+}
+
+.fill-small:empty {
+    display: none;
+}
+
+/* ---- "Who did you see?" ---- */
+
+.ask {
+    display: flex;
+    flex-direction: column;
+    padding: 50px 56px 26px;
+}
+
+.ask-question {
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-stretch: var(--display-stretch);
+    font-size: 21px;
+    line-height: 1.1;
+    letter-spacing: var(--display-tracking);
+    text-transform: var(--display-case);
+    text-shadow: 0 1px 10px var(--bg);
+}
+
+.ask .combo {
+    flex: none;
+    width: min(100%, 640px);
+}
+
+.ask-band {
+    width: 100%;
+    padding: 4px 0 8px;
+    border: 0;
+    border-bottom: 2px solid var(--line-strong);
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-stretch: var(--display-stretch);
+    font-size: 54px;
+    line-height: 1.1;
+    letter-spacing: var(--display-tracking);
+    text-shadow: 0 2px 18px color-mix(in srgb, var(--bg) 80%, transparent);
+}
+
+.ask-band:focus {
+    border-bottom-color: var(--accent);
+}
+
+.ask-band::placeholder {
+    color: color-mix(in srgb, var(--ink) 34%, transparent);
+}
+
+/* the bands it might be are part of the popup, which grows with them: a list floating over it would be cut off */
+.ask .combo .suggest {
+    position: static;
+    width: calc(100% + 24px);
+    max-width: none;
+    max-height: none;
+    margin: 14px 0 0 -12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.ask .combo .suggest li {
+    gap: 14px;
+    padding: 7px 12px;
+    font-size: 17px;
+}
+
+.ask .combo .suggest-photo {
+    width: 40px;
+    height: 40px;
+}
+
+/* another band is being picked: the last one's shows step aside */
+.ask .combo:has(.suggest:not(.hidden)) ~ .ask-found {
+    display: none;
+}
+
+.ask-found {
+    margin-top: 26px;
+}
+
+.ask-narrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 26px;
+    margin-bottom: 14px;
+}
+
+.ask-narrow .input {
+    width: 110px;
+    font-size: 15px;
+}
+
+.ask-narrow .input[data-ask-city] {
+    width: 170px;
+}
+
+.ask-places {
+    display: flex;
+    gap: 18px;
+}
+
+.ask-places button,
+.act-days button {
+    padding: 2px 0 5px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--ink-2);
+    font-size: 15px;
+}
+
+.ask-places button:hover,
+.act-days button:hover {
+    color: var(--ink);
+}
+
+.ask-places button[aria-pressed="true"],
+.act-days button[aria-pressed="true"] {
+    border-bottom-color: var(--accent);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.show-list {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+}
+
+.show-year {
+    padding: 14px 0 4px;
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-stretch: var(--display-stretch);
+    font-size: 20px;
+    color: var(--ink-2);
+}
+
+.show-year:first-child {
+    padding-top: 0;
+}
+
+.show-list button {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 16px;
+    width: calc(100% + 24px);
+    margin-left: -12px;
+    padding: 9px 12px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink);
+    font-size: 16px;
+    text-align: left;
+}
+
+.show-list button:hover,
+.show-list button:focus-visible {
+    background: color-mix(in srgb, var(--accent) 17%, transparent);
+}
+
+.show-date {
+    font-weight: 700;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+.show-where span,
+.show-tour {
+    color: var(--ink-2);
+}
+
+.show-where span {
+    margin-left: 6px;
+}
+
+.show-tour {
+    overflow: hidden;
+    font-size: 14px;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ask-foot {
+    margin: 0;
+    padding-top: 22px;
+    color: var(--ink-2);
+}
+
+/* ---- the ticket ---- */
+
+.fill {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--stub-w);
+    background: linear-gradient(90deg, #0000 calc(100% - var(--stub-w)), color-mix(in srgb, var(--poster-bg) 55%, var(--surface)) 0);
+}
+
+.dialog-layer .fill {
+    min-height: min(740px, calc(100dvh - 42px));
+}
+
+.editor-page .concert-form > :is(.fill, .ticket-art) {
+    border-radius: calc(var(--radius) + 3px);
+    overflow: clip;
+    overflow-clip-margin: 0;
+}
+
+.editor-page .concert-form > .fill {
+    overflow: visible;
+}
+
+.fill:not(.is-festival) .only-festival,
+.fill.is-festival .only-concert,
+.fill.is-year-only .not-year-only,
+.fill:not(.is-year-only) .only-year-only,
+.fill.is-ahead .only-past,
+.fill:not(.has-days) .only-days {
+    display: none;
+}
+
+/* the paper of the stub would hide the photo: it goes over it again */
+.concert-form > .ticket-art {
+    z-index: 0;
+}
+
+.fill > *,
+.ask > * {
+    position: relative;
+    z-index: 1;
+}
+
+.fill > .fill-main {
+    z-index: 2; /* its lists open over the stub, on a phone */
+}
+
+.fill fieldset {
     min-width: 0;
-    margin-inline: 0;
+    margin: 0;
     padding: 0;
     border: 0;
 }
 
-.editor-poster .cover-link .input {
-    padding-inline: 10px;
-    font-size: 14px;
-}
-
-.editor-poster.is-dropping .poster-slot {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--poster-bg));
-}
-
-/* the tour's or festival's logo, under its name */
-.logo-edit {
+.fill-main {
     display: grid;
-    grid-template-columns: 210px minmax(0, 1fr);
-    gap: 14px 18px;
-    align-items: center;
-    margin-top: 10px;
+    align-content: start;
+    gap: 30px;
+    min-width: 0;
+    padding: 0 34px 34px;
 }
 
-.logo-slot {
-    display: grid;
-    place-items: center;
-    height: 92px;
-    padding: 12px 16px;
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--radius);
-    background: var(--surface-2);
-    color: var(--ink-3);
-    font-size: 14px;
-}
-
-.logo-slot img {
-    max-height: 66px;
-    object-fit: contain;
-}
-
-.logo-tools {
+.fill-front {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: calc(var(--art-h) * 0.84);
+    padding-top: 22px;
 }
 
-.logo-tools .cover-status {
-    flex-basis: 100%;
+.concert-form:has(> .is-empty) .fill-front {
+    min-height: 124px;
 }
 
-.logo-tools .cover-link {
-    flex: 1 1 240px;
+.fill .fill-kind {
+    display: flex;
+    gap: 20px;
 }
 
-.logo-tools .cover-link .input {
-    padding-block: 7px;
-    font-size: 14px;
-}
-
-.logo-edit.is-dropping .logo-slot {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
-}
-
-@media (max-width: 640px) {
-    .logo-edit {
-        grid-template-columns: minmax(0, 1fr);
-    }
-}
-
-.kind-pick {
-    display: inline-flex;
-    border: 1px solid var(--line-strong) !important;
-    border-radius: var(--radius-sm);
-}
-
-.kind-pick label {
+.fill-kind label {
     cursor: pointer;
 }
 
-.kind-pick input {
+.fill-kind input {
     position: absolute;
     opacity: 0;
 }
 
-.kind-pick span {
+.fill-kind span {
     display: block;
-    padding: 7px 18px;
-    border-radius: calc(var(--radius-sm) - 1px);
+    padding-bottom: 4px;
+    border-bottom: 2px solid transparent;
+    color: var(--ink-2);
+    text-shadow: 0 1px 6px var(--bg);
+}
+
+.fill-kind span:hover {
+    color: var(--ink);
+}
+
+.fill-kind input:checked + span {
+    border-bottom-color: var(--accent);
+    color: var(--ink);
     font-weight: 600;
 }
 
-.kind-pick input:checked + span {
-    background: var(--accent);
-    color: var(--accent-ink);
+.fill-kind input:focus-visible + span {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
 }
 
-.kind-pick input:focus-visible + span {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
+.fill .modal-title {
+    text-shadow: 0 2px 18px color-mix(in srgb, var(--bg) 80%, transparent);
 }
+
+.fill .modal-title.is-blank {
+    color: color-mix(in srgb, var(--ink) 34%, transparent);
+}
+
+.fill .modal-tour .band-logo {
+    max-width: min(100%, 300px);
+}
+
+.fill .fill-from {
+    margin: -14px 0 -10px;
+    font-size: 14px;
+    color: var(--ink-2);
+}
+
+.fill-print {
+    display: grid;
+    grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+    gap: 24px 34px;
+}
+
+.fill.is-festival:not(.is-year-only) .fill-print {
+    grid-template-columns: minmax(0, 310px) minmax(0, 1fr);
+}
+
+.fill-when {
+    display: grid;
+    align-content: start;
+    gap: 0 16px;
+}
+
+.fill.is-festival:not(.is-year-only) .fill-when {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fill-when .link {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
+
+.fill-event {
+    grid-column: 1 / -1;
+}
+
+[data-venue-line]:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+}
+
+.fill-where .pick-list {
+    max-height: 230px;
+    margin: 4px 0 0 -10px;
+}
+
+.fill-address {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 0.8fr 1fr;
+    gap: 12px 18px;
+    margin-top: 14px;
+}
+
+.fill-address .input {
+    font-size: 15px;
+}
+
+.fill-head {
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink-2);
+}
+
+/* ---- who played ---- */
 
 .act-rows {
-    display: grid;
-    gap: 14px;
-    margin: 0;
+    margin: 6px 0 0;
     padding: 0;
     list-style: none;
 }
 
 .act-row {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 132px 84px auto;
+    grid-template: "photo name name rate tools" "photo role days rate tools" ". note note note note" / 44px auto minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 6px 8px;
+    gap: 0 14px;
+    padding: 8px 0;
 }
 
-.editor.is-ahead .act-row {
-    grid-template-columns: 44px minmax(0, 1fr) 132px auto;
+.act-row > .combo {
+    grid-area: name;
 }
 
 .act-row .act-photo {
+    grid-area: photo;
+    align-self: start;
     width: 44px;
     height: 44px;
 }
 
-.act-tools {
+.concert-form .act-band {
+    padding-bottom: 1px;
+    border-bottom-color: transparent;
+    font-size: 18px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+}
+
+.concert-form .act-band:placeholder-shown {
+    border-bottom-color: var(--line-strong);
+}
+
+.act-row.is-top .act-band {
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-stretch: var(--display-stretch);
+    font-size: 27px;
+    line-height: 1.1;
+}
+
+.act-role {
+    grid-area: role;
+    padding: 1px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font-size: 14px;
+    text-align: left;
+}
+
+.act-role:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.act-row.is-top .act-role {
+    color: var(--accent);
+}
+
+.act-rate {
+    grid-area: rate;
     display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.concert-form .act-rate .input {
+    width: 38px;
+    border-bottom-color: transparent;
+    text-align: center;
+    font-weight: 700;
+}
+
+.concert-form .act-rate .input:is(:hover, :focus) {
+    border-bottom-color: var(--accent);
+}
+
+/* ten picks, filled from the left; the eleventh shows once there's a ten, and past ten they all turn gold */
+.picks {
+    --pick-w: 15px;
+    --on: var(--accent);
+    --off: color-mix(in srgb, var(--ink) 20%, transparent);
+    display: inline-flex;
+}
+
+.picks i {
+    cursor: pointer;
+}
+
+.picks i:last-child {
+    --off: color-mix(in srgb, var(--gold) 55%, transparent);
+    transition: scale 0.2s ease-out;
+}
+
+.picks:not(.has-eleven) i:last-child {
+    visibility: hidden;
+    scale: 0.3;
+}
+
+.picks.is-gold {
+    --on: var(--gold);
+}
+
+.picks i {
+    width: calc(var(--pick-w) + 2px);
+    height: calc(var(--pick-w) * 1.08 + 10px); /* easier to hit than it looks */
+    background: linear-gradient(90deg, var(--on) var(--fill, 0%), var(--off) 0);
+    -webkit-mask: var(--pick) center / var(--pick-w) calc(var(--pick-w) * 1.08) no-repeat;
+    mask: var(--pick) center / var(--pick-w) calc(var(--pick-w) * 1.08) no-repeat;
+}
+
+.act-tools {
+    grid-area: tools;
+    display: flex;
+    margin-right: -8px;
 }
 
 .tool {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 38px;
+    width: 26px;
+    height: 34px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-sm);
@@ -1190,7 +1676,8 @@
     color: var(--ink);
 }
 
-.tool svg {
+.tool svg,
+.add-link svg {
     width: 16px;
     height: 16px;
     fill: none;
@@ -1205,27 +1692,66 @@
     visibility: hidden;
 }
 
-.act-more {
-    grid-column: 2 / -1;
-    display: flex;
-    gap: 8px;
+/* with a mouse, a row's tools show when you're on it */
+@media (hover: hover) and (min-width: 761px) {
+    .act-tools {
+        opacity: 0;
+        transition: opacity 0.12s;
+    }
+    .act-row:is(:hover, :focus-within) .act-tools {
+        opacity: 1;
+    }
 }
 
-.act-more .input {
-    padding-block: 6px;
+.act-days {
+    grid-area: days;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    padding-left: 8px;
+}
+
+.act-days button {
     font-size: 14px;
 }
 
-.act-more select.input,
-.act-more .select-button {
-    flex: 0 0 150px;
+.act-days button {
+    padding: 0 0 2px;
 }
 
-.act-add {
+.concert-form .act-note {
+    grid-area: note;
+    font-size: 15px;
+    font-weight: 400;
+}
+
+.fill-add {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 14px;
+    align-items: center;
+    gap: 8px 26px;
+    margin-top: 10px;
+    font-size: 15px;
+}
+
+.add-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.add-link svg {
+    box-sizing: content-box;
+    padding: 0 14px;
+}
+
+.add-link:hover {
+    color: var(--accent);
 }
 
 .combo {
@@ -1235,7 +1761,11 @@
 }
 
 .combo .suggest {
+    right: auto;
     z-index: 30;
+    min-width: 100%;
+    width: max-content;
+    max-width: min(420px, 80vw);
 }
 
 .combo .suggest li {
@@ -1264,25 +1794,9 @@
     opacity: 0.75;
 }
 
-.finder {
-    margin-top: 12px;
-    padding-left: 16px;
-    border-left: 2px solid var(--accent);
-}
-
-.finder-ask {
-    display: grid;
-    grid-template-columns: 110px minmax(0, 1fr) auto;
-    align-items: end;
-    gap: 8px;
-    margin-bottom: 10px;
-}
-
 .pick-list {
     display: grid;
     gap: 2px;
-    max-height: 290px;
-    margin: 0 0 8px;
     padding: 0;
     overflow-y: auto;
     list-style: none;
@@ -1297,6 +1811,7 @@
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
+    color: var(--ink);
     text-align: left;
 }
 
@@ -1310,14 +1825,176 @@
     color: var(--ink-2);
 }
 
-.venue-ask,
+/* ---- what's rarely needed ---- */
+
+.fill-extras > summary {
+    width: fit-content;
+    color: var(--ink-2);
+    cursor: pointer;
+}
+
+.fill-extras > summary:hover {
+    color: var(--ink);
+}
+
+.fill-extras > * + * {
+    margin-top: 22px;
+}
+
+.extra {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    align-items: center;
+    gap: 22px;
+}
+
+.extra .poster-slot {
+    width: 96px;
+    justify-self: center;
+}
+
+.extra :is(.poster-slot, .logo-slot) {
+    border: 0;
+    border-radius: var(--radius-sm);
+}
+
+.logo-slot {
+    display: grid;
+    place-items: center;
+    height: 80px;
+    color: var(--ink-3);
+    font-size: 14px;
+}
+
+.logo-slot img {
+    max-height: 66px;
+    object-fit: contain;
+}
+
+.extra.is-dropping :is(.poster-slot, .logo-slot) {
+    outline: 2px dashed var(--accent);
+    outline-offset: 6px;
+}
+
+.extra-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.extra-tools :is(h4, .cover-status) {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.extra-tools h4 {
+    margin-bottom: -6px;
+    font-size: 15px;
+}
+
+.extra-tools .cover-link {
+    flex: 1 1 220px;
+    align-items: center;
+}
+
+.concert-form .extra-tools .cover-link .input {
+    font-size: 14px;
+    font-weight: 400;
+}
+
+/* ---- the stub: your verdict, who with, how much ---- */
+
+.fill-stub {
+    background: color-mix(in srgb, color-mix(in srgb, var(--poster-bg) 55%, var(--surface)) 72%, transparent); /* over the photo */
+}
+
+.fill-stub::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -4px;
+    width: 8px;
+    background: radial-gradient(circle, var(--bg) 2.9px, #0000 3.6px) center top / 8px 14px repeat-y;
+}
+
+.fill-stub-in {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    max-height: calc(100dvh - 42px);
+    min-height: min(738px, calc(100dvh - 44px));
+    padding: 64px 28px 26px;
+}
+
+.fill-night {
+    display: grid;
+    justify-items: start;
+}
+
+.night-figure {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+}
+
+.concert-form .night-figure .input {
+    width: calc(var(--len, 1) * 0.5em + 4px);
+    padding: 0;
+    border-bottom-color: transparent;
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-stretch: var(--display-stretch);
+    font-size: 72px;
+    line-height: 1;
+}
+
+@supports (field-sizing: content) {
+    .concert-form .night-figure .input {
+        width: auto;
+        min-width: 0.4em;
+        field-sizing: content;
+    }
+}
+
+.night-figure small {
+    font-size: 18px;
+    color: var(--ink-2);
+}
+
+.fill-night .picks {
+    --pick-w: 17px;
+    margin-top: 6px;
+}
+
+.fill-stub :is(.label, .night-figure) {
+    text-shadow: 0 1px 8px var(--surface);
+}
+
+.concert-form .chip-input {
+    padding-bottom: 6px;
+}
+
+.concert-form .chip-input input {
+    min-width: 90px;
+    padding: 0;
+    font-size: 16px;
+}
+
 .price-ask {
     display: flex;
-    gap: 8px;
+    align-items: flex-end;
+    gap: 14px;
 }
 
 .price-ask .select-button {
-    flex: 0 0 86px;
+    flex: 0 0 66px;
+}
+
+.concert-form select.input + .select-button,
+.concert-form .select-button {
+    background-position: right 9px center, right 4px center;
 }
 
 .price-ask > .input[type="number"] {
@@ -1325,45 +2002,149 @@
     flex: 1;
 }
 
-.venue-results {
-    margin-top: 8px;
+.fill-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: auto;
 }
 
-.venue-known {
-    margin-top: 6px;
+.fill-actions .btn-primary {
+    flex: 1 0 100%;
+    padding-block: 12px;
+    font-size: 17px;
+}
+
+.fill-actions .link {
     font-size: 14px;
-    color: var(--ink-2);
 }
 
-.venue-fields {
-    margin-top: 10px;
+@media (max-width: 900px) and (min-width: 761px) {
+    .concert-form {
+        --stub-w: 236px;
+    }
+    .fill-night .picks {
+        --pick-w: 14px;
+    }
+    .act-row {
+        grid-template: "photo name name tools" "photo role days tools" ". rate rate rate" ". note note note" / 44px auto minmax(0, 1fr) auto;
+    }
 }
 
-@media (max-width: 640px) {
-    .act-row,
-    .editor.is-ahead .act-row {
-        grid-template-columns: 44px minmax(0, 1fr) auto;
+/* Phones: one column, the stub under the rest */
+@media (max-width: 760px) {
+    .concert-form {
+        --art-h: 230px;
     }
-    .act-row > .combo {
-        grid-column: 2 / -1;
+    .ask {
+        padding: 56px 18px 18px;
     }
-    .act-row > .select-button {
+    .ask-band {
+        font-size: 36px;
+    }
+    .is-asking .ticket-art {
+        opacity: 0.45;
+    }
+    .show-list button {
+        grid-template-columns: 58px minmax(0, 1fr);
+        gap: 0 12px;
+    }
+    .show-where span {
+        display: block;
+        margin: 0;
+        font-size: 14px;
+    }
+    .show-tour {
         grid-column: 2;
+        text-align: left;
     }
-    .act-row > [data-a="rating"] {
-        grid-column: 3;
-        width: 84px;
+    .fill {
+        display: block;
+        background: none;
+    }
+    .fill-main {
+        gap: 26px;
+        padding: 0 18px 26px;
+    }
+    .fill .modal-title:not(.has-logo) {
+        max-width: none;
+        font-size: 42px;
+    }
+    .fill-print,
+    .fill.is-festival .fill-print {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+    }
+    .fill-address {
+        grid-template-columns: 1fr 1fr;
+    }
+    .act-row {
+        grid-template: "photo name name" "photo role tools" "days days days" "rate rate rate" "note note note" / 44px auto minmax(0, 1fr);
+        padding: 9px 0;
+    }
+    .act-role {
+        padding: 9px 0;
+    }
+    .act-rate {
+        justify-content: space-between;
+    }
+    .act-rate .picks {
+        --pick-w: 21px;
     }
     .act-tools {
-        grid-column: 1 / 4;
         justify-self: end;
-        grid-row: 4;
     }
-    .act-more {
-        grid-row: 3;
+    .tool {
+        width: 38px;
+        height: 38px;
     }
-    .finder-ask {
-        grid-template-columns: 90px minmax(0, 1fr);
+    .act-days {
+        gap: 0 24px;
+        padding: 0;
+    }
+    .act-days button {
+        padding: 7px 0 5px;
+    }
+    .extra {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .extra .poster-slot {
+        justify-self: start;
+    }
+    .fill-stub {
+        background:
+            radial-gradient(circle, var(--bg) 3px, #0000 3.7px) center top 1px / 14px 12px repeat-x,
+            linear-gradient(#0000 7px, color-mix(in srgb, var(--poster-bg) 55%, var(--surface)) 0);
+    }
+    .fill-stub::before {
+        display: none;
+    }
+    /* it's near the end of the form: its list opens upwards */
+    .fill-stub .chip-input .suggest {
+        top: auto;
+        bottom: calc(100% + 6px);
+    }
+    .fill-stub-in {
+        position: static;
+        max-height: none;
+        min-height: 0;
+        padding: 30px 18px 0;
+    }
+    .fill-night .picks {
+        --pick-w: 25px;
+    }
+    .fill-actions {
+        flex-wrap: nowrap;
+        margin: 0;
+        padding-bottom: calc(18px + env(safe-area-inset-bottom));
+    }
+    .fill-actions .btn-primary {
+        flex: 1;
+    }
+    .fill-actions .link {
+        display: none;
     }
 }
 

@@ -61,7 +61,7 @@
 
 /* ---------- every photograph is a print; the logos keep their colours ---------- */
 
-[data-theme="photo-pit"] :is(main, .ticket) img:not(.band-logo, .leaflet-tile, .editor img) {
+[data-theme="photo-pit"] :is(main, .ticket, .concert-form) img:not(.band-logo, .leaflet-tile, .fill-extras img) {
     filter: grayscale(1) contrast(1.08);
     transition: filter 0.35s ease;
 }

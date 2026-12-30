@@ -30,16 +30,40 @@ public class SetlistFmClient(HttpClient http, IOptions<LookupOptions> options, I
 
     public bool Enabled => !string.IsNullOrWhiteSpace(options.Value.SetlistFmKey);
 
-    /// <summary>A band's shows in a year, latest first, 20 to a page.</summary>
-    public async Task<ShowPage> ShowsAsync(string band, string? musicBrainzId, int year, string? city, int page, CancellationToken ct = default)
+    /// <summary>A band's shows, latest first, 20 to a page: in a year, a city or a country (GB), or all of them.</summary>
+    public async Task<ShowPage> ShowsAsync(string band, string? musicBrainzId, int? year, string? city, string? country, int page, CancellationToken ct = default)
     {
-        var who = musicBrainzId is null ? $"artistName={Uri.EscapeDataString(band)}" : $"artistMbid={Uri.EscapeDataString(musicBrainzId)}";
-        var where = string.IsNullOrWhiteSpace(city) ? "" : $"&cityName={Uri.EscapeDataString(city.Trim())}";
-        var (shows, total, perPage) = await SearchAsync($"{who}&year={year}{where}&p={page}", ct);
+        var query = Who(band, musicBrainzId)
+            + (year is null ? "" : $"&year={year}")
+            + (string.IsNullOrWhiteSpace(city) ? "" : $"&cityName={Uri.EscapeDataString(city.Trim())}")
+            + (string.IsNullOrWhiteSpace(country) ? "" : $"&countryCode={Uri.EscapeDataString(country.Trim())}");
+        var (shows, total, perPage) = await SearchAsync($"{query}&p={page}", ct);
         // by name, setlist.fm also answers with tribute bands and the like
         if (musicBrainzId is null) shows = shows.Where(s => Names.Same(s.Band, band)).ToList();
         return new(shows, total, page, page * perPage < total);
     }
+
+    /// <summary>
+    /// The tour the band's shows either side of a day were on, for a night nobody has named the tour of. Null unless
+    /// both sides agree and are close: a one-off between two dates of a tour isn't part of it, so this is only offered.
+    /// </summary>
+    public async Task<string?> TourAroundAsync(string band, string? musicBrainzId, DateOnly date, CancellationToken ct = default)
+    {
+        Show? before = null, after = null;
+        for (var page = 1; page <= 4 && before is null; page++)
+        {
+            var found = await ShowsAsync(band, musicBrainzId, date.Year, null, null, page, ct);
+            var named = found.Shows.Where(s => s.Tour is not null).ToList(); // latest first
+            after = named.LastOrDefault(s => s.Date > date) ?? after;
+            before = named.FirstOrDefault(s => s.Date < date);
+            if (!found.More) break;
+        }
+        return before is not null && after is not null && Names.Same(before.Tour!, after.Tour!)
+            && date.DayNumber - before.Date.DayNumber <= 21 && after.Date.DayNumber - date.DayNumber <= 21 ? before.Tour : null;
+    }
+
+    private static string Who(string band, string? musicBrainzId) =>
+        musicBrainzId is null ? $"artistName={Uri.EscapeDataString(band)}" : $"artistMbid={Uri.EscapeDataString(musicBrainzId)}";
 
     /// <summary>Everyone with a set at that venue on that day.</summary>
     public async Task<List<Show>> SameNightAsync(string venueId, DateOnly date, CancellationToken ct = default) =>
@@ -55,8 +79,7 @@ public class SetlistFmClient(HttpClient http, IOptions<LookupOptions> options, I
     /// <summary>A band's set list on a day, for acts saved without its id.</summary>
     public async Task<SetList?> SetOnAsync(string band, string? musicBrainzId, DateOnly date, CancellationToken ct = default)
     {
-        var who = musicBrainzId is null ? $"artistName={Uri.EscapeDataString(band)}" : $"artistMbid={Uri.EscapeDataString(musicBrainzId)}";
-        using var doc = await GetAsync($"rest/1.0/search/setlists?{who}&date={date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)}", Day, ct);
+        using var doc = await GetAsync($"rest/1.0/search/setlists?{Who(band, musicBrainzId)}&date={date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)}", Day, ct);
         if (doc is null) return null;
         // a band can be there twice in a day, for a DJ set next to the concert, say: the one with the most songs is it
         return doc.RootElement.List("setlist").Where(s => (s.Get("artist") ?? default).Text("name") is { } n && Names.Same(n, band))

@@ -24,16 +24,22 @@ public static class LookupEndpoints
             string.IsNullOrWhiteSpace(q) || q.Length > 200 ? Results.Ok(Array.Empty<object>())
             : await Answer(() => venues.SearchAsync(q.Trim(), ct)));
 
-        // A band's shows in a year ("Find the show")
-        lookup.MapGet("/shows", async (string? band, int? year, string? city, int? page, ConcertsDbContext db, SetlistFmClient setlists, CancellationToken ct) =>
+        // A band's shows, latest first ("Who did you see?"): in a year, a city or a country, or all of them
+        lookup.MapGet("/shows", async (string? band, int? year, string? city, string? country, int? page, ConcertsDbContext db, SetlistFmClient setlists, CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(band) || year is not (>= 1950 and <= 2200)) return Results.Problem("Which band, and which year?", statusCode: 400);
+            if (string.IsNullOrWhiteSpace(band) || year is < 1950 or > 2200) return Results.Problem("Which band, and which year?", statusCode: 400);
             if (!setlists.Enabled) return NoKey();
-            // with its MusicBrainz id there's no mistaking it for another band of that name
-            var key = Names.Key(band);
-            var mbid = (await db.Bands.AsNoTracking().Where(b => b.MusicBrainzId != null).Select(b => new { b.Name, b.MusicBrainzId }).ToListAsync(ct))
-                .FirstOrDefault(b => Names.Key(b.Name) == key)?.MusicBrainzId;
-            return await Answer(() => setlists.ShowsAsync(band.Trim(), mbid, year.Value, city, Math.Clamp(page ?? 1, 1, 100), ct));
+            var mbid = await MusicBrainzIdAsync(db, band, ct);
+            return await Answer(() => setlists.ShowsAsync(band.Trim(), mbid, year, city, country, Math.Clamp(page ?? 1, 1, 100), ct));
+        });
+
+        // The tour the shows around a night were on, when setlist.fm doesn't name that night's
+        lookup.MapGet("/tour", async (string? band, DateOnly? date, ConcertsDbContext db, SetlistFmClient setlists, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(band) || date is null) return Results.Problem("Which band, and which day?", statusCode: 400);
+            if (!setlists.Enabled) return NoKey();
+            var mbid = await MusicBrainzIdAsync(db, band, ct);
+            return await Answer(async () => new { tour = await setlists.TourAroundAsync(band.Trim(), mbid, date.Value, ct) });
         });
 
         // Who else played there that day: the openers, or a festival's other bands
@@ -56,6 +62,14 @@ public static class LookupEndpoints
                 return day is { } d && !act.Concert.IsUpcoming(UkTime.Today()) ? await setlists.SetOnAsync(act.Band.Name, act.Band.MusicBrainzId, d, ct) : null;
             });
         }).RequireRateLimiting("lookup");
+    }
+
+    // with its MusicBrainz id there's no mistaking a band for another of that name
+    private static async Task<string?> MusicBrainzIdAsync(ConcertsDbContext db, string band, CancellationToken ct)
+    {
+        var key = Names.Key(band);
+        return (await db.Bands.AsNoTracking().Where(b => b.MusicBrainzId != null).Select(b => new { b.Name, b.MusicBrainzId }).ToListAsync(ct))
+            .FirstOrDefault(b => Names.Key(b.Name) == key)?.MusicBrainzId;
     }
 
     private static IResult NoKey() => Results.Problem("There's no setlist.fm key yet (SetlistFmKey).", statusCode: 503);
