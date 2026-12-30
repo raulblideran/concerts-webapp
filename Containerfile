@@ -33,9 +33,10 @@ CMD ["dotnet", "watch", "--project", "src/Concerts.Api", "--non-interactive"]
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /build
 COPY src/Concerts.Api/Concerts.Api.csproj src/Concerts.Api/
-RUN dotnet restore src/Concerts.Api/Concerts.Api.csproj
+# only for the server's system: the graphics library comes with 500 MB for all the others
+RUN dotnet restore src/Concerts.Api/Concerts.Api.csproj -r linux-x64
 COPY src/Concerts.Api/ src/Concerts.Api/
-RUN dotnet publish src/Concerts.Api/Concerts.Api.csproj -c Release -o /app --no-restore /p:UseAppHost=false
+RUN dotnet publish src/Concerts.Api/Concerts.Api.csproj -c Release -r linux-x64 --self-contained false -o /app --no-restore /p:UseAppHost=false
 
 # ---- runtime: what runs on the server (default target) ----
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
@@ -54,5 +55,5 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 
 USER app
 EXPOSE 8080
-# Extra args run CLI commands instead of the web server, e.g. `import /data/x.csv` or `create-user raul`.
+# Extra args run CLI commands instead of the web server, e.g. `seed` or `create-user raul`.
 ENTRYPOINT ["dotnet", "Concerts.Api.dll"]

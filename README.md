@@ -110,7 +110,8 @@ seen five times is one band.
 ## Layout
 
 ```
-Containerfile, dev.sh           dev environment
+Containerfile, dev.sh           dev environment, and the image the server runs
+deploy/                         the server: vps.sh (run from here), setup-server.sh, backups, quadlets, secrets/
 src/Concerts.Api/
   Program.cs                    set-up, Identity, policies, rate limits, pages
   LinkPreview.cs                the og: tags chat apps read
@@ -147,3 +148,59 @@ Installed as an app, the site keeps a copy of itself on the device: every page b
 venues, and their pictures. It saves when opened, at most once an hour or after an edit, and with **Update now** in the
 account menu. Changes, signing in, set lists and the map's streets need a connection. A browser tab only keeps what
 it has opened.
+
+## Production (concerts.raulblideran.uk)
+
+Runs on the same VPS as `movies-webapp` (Rocky Linux 10), beside it and apart from it: a user, pod, database, backups
+and Cloudflare Tunnel of its own. Nothing here touches the movies site. There are **no open web ports**: `cloudflared`
+keeps an outbound tunnel open, and the tunnel's published route sends `concerts.raulblideran.uk` to
+`http://localhost:8080`.
+
+- **App user:** `concerts` (no sudo, no login shell) runs everything with rootless podman quadlets (`deploy/quadlet/`).
+- **Pod:** the app and `cloudflared` share it, which is why the movies site's tunnel can't be used. The app's files are
+  read-only, apart from the `concerts-data` volume, which holds the database and key ring.
+- **Updates:** GitHub Actions publishes `ghcr.io/raulblideran/concerts-webapp:latest` on every push to `main`, and
+  `podman-auto-update` looks for it every 2 minutes. **A push is a deployment.**
+- **Backups:** every night at about 04:00 to `/home/concerts/backups`, keeping 30 days.
+
+From this repo (the server address is in `deploy/secrets/host`):
+
+```bash
+./deploy/vps.sh status                      # services and timers
+./deploy/vps.sh check                       # ask the app itself, without going through Cloudflare
+./deploy/vps.sh logs [app|tunnel]
+./deploy/vps.sh create-user <name> --role Admin
+./deploy/vps.sh seed                        # add the first concerts that aren't there
+./deploy/vps.sh lookup-bands [--all]        # look up bands, tours and festivals now
+./deploy/vps.sh update                      # pull the latest image right now
+./deploy/vps.sh push-image                  # deploy a local build, without GitHub
+./deploy/vps.sh backup                      # back up and download to ./backups/
+./deploy/vps.sh install                     # re-apply config after editing deploy/ or deploy/secrets/
+./deploy/vps.sh restore <backup.db>         # replace the live database with a backup
+./deploy/vps.sh reset-db                    # back up, then wipe the live database (concerts and users)
+```
+
+Secrets live in `deploy/secrets/` (git-ignored; see the `*.example` files):
+- `host`: the server, e.g. `raul@203.0.113.10`
+- `app.env`: setlist.fm key
+- `ghcr.env`: a **classic** GitHub token with only `read:packages`; the movies site's works. Without it, auto-update is
+  off and you deploy with `push-image`.
+- `cloudflared.env`: tunnel token. Until there's one, the site runs but can't be reached from outside.
+
+### The first deployment
+
+1. Create an empty private GitHub repository, `concerts-webapp`. Push `main`, and wait for the **build** workflow.
+2. `./deploy/vps.sh install`, then `./deploy/vps.sh check`.
+3. Either start afresh with `create-user <name> --role Admin` and `seed`, or take your local database along, with its
+   concerts, ratings, pictures, account and two-factor:
+   ```bash
+   podman exec concerts-dev-app sqlite3 /data/concerts.db ".backup '/tmp/local.db'"
+   mkdir -p backups && podman cp concerts-dev-app:/tmp/local.db backups/local.db
+   ./deploy/vps.sh restore backups/local.db
+   ```
+4. In Cloudflare Zero Trust, under Networks → Tunnels, create a tunnel called `concerts`. Put its token in
+   `deploy/secrets/cloudflared.env` and run `install` again.
+5. Give the tunnel a published route: `concerts.raulblideran.uk` to `http://localhost:8080`.
+
+On a new server, set it up with `movies-webapp`'s `build-cloud-init.sh` and `migrate.sh` first (SSH, firewall, updates),
+then do steps 2 and 4 here and `restore` the newest backup.

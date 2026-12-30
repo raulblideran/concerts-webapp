@@ -1,0 +1,24 @@
+[Unit]
+Description=Concerts web app
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=concerts-app
+Image=ghcr.io/raulblideran/concerts-webapp:latest
+Pod=concerts.pod
+Volume=concerts-data.volume:/data
+EnvironmentFile=%h/.config/concerts/app.env
+Environment=Proxy__TrustCloudflare=true
+Environment=AllowedHosts=concerts.raulblideran.uk;localhost
+AutoUpdate=registry
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly concerts database backup
+
+# after the movies site's, at 03:30 to 03:45
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

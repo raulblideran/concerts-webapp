@@ -1,0 +1,23 @@
+# Only installed once deploy/secrets/cloudflared.env has a token (setup-server.sh).
+[Unit]
+Description=Cloudflare Tunnel for concerts.raulblideran.uk
+After=concerts-app.service network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=cloudflared
+Image=docker.io/cloudflare/cloudflared:latest
+Pod=concerts.pod
+Exec=tunnel --no-autoupdate run
+EnvironmentFile=%h/.config/concerts/cloudflared.env
+AutoUpdate=registry
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

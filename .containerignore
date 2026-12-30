@@ -1,7 +1,9 @@
 **/bin/
 **/obj/
+**/*.db
 .git/
 .env.dev
 data/
 keys/
-*.db
+backups/
+deploy/
