@@ -24,6 +24,9 @@ public class Venue : ITimestamped
     public long? OsmId { get; set; }
     public string? WikidataId { get; set; }
 
+    /// <summary>When its place was last looked for, if it was saved without one (VenuePlaces). Null: still to do.</summary>
+    public DateTime? LookedUpAt { get; set; }
+
     public List<Concert> Concerts { get; set; } = [];
 
     public DateTime CreatedAt { get; set; }

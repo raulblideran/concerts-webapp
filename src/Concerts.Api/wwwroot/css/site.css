@@ -400,11 +400,19 @@ code,
         gap: 0;
     }
     .topbar-nav a {
-        padding: 6px 4px;
-        font-size: 13px;
+        padding: 6px 3px;
+        font-size: 12.5px;
     }
     .topbar-end {
         gap: 4px;
+    }
+}
+
+/* the smallest phones: all six pages still fit */
+@media (max-width: 380px) {
+    .topbar-nav a {
+        padding-inline: 2px;
+        font-size: 11.5px;
     }
 }
 
@@ -641,7 +649,7 @@ code,
 }
 
 /* the display lettering's width, wherever it's used (a theme with a font of one width leaves it at 100%) */
-:is(.hero-title, .stage-title, .modal-title, .person-title, .rating, .card-poster .no-poster, .stub-waiting-time, .person-figures dd, .empty h2, .panel-heading, .gig-cover-name, .bill, .act-name, .card-title, .countdown strong, .scene-name) {
+:is(.hero-title, .stage-title, .modal-title, .person-title, .rating, .card-poster .no-poster, .stub-waiting-time, .person-figures dd, .empty h2, .panel-heading, .gig-cover-name, .bill, .act-name, .card-title, .countdown strong) {
     font-stretch: var(--display-stretch);
 }
 
@@ -2348,6 +2356,12 @@ input[type="search"]::-webkit-search-cancel-button {
 .dp-day.is-outside {
     color: var(--ink-3);
     opacity: 0.6;
+}
+
+/* the days it could be: "a Saturday" */
+.dp-day.is-hinted {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+    font-weight: 700;
 }
 
 .dp-day[aria-current="date"],

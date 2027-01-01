@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-asset-version="{{stamp}}">
+    <head>
+        <!-- include head -->
+        <title>Gallery | Concerts</title>
+        {{meta}}
+        <script>
+            document.documentElement.dataset.banner = "slim";
+        </script>
+    </head>
+    <body>
+        <!-- include topbar /gallery -->
+
+        <header class="hero">
+            <div class="hero-art" aria-hidden="true"></div>
+            <div class="marquee">
+                <div class="marquee-board">
+                    <p class="hero-tagline" id="heroTagline"></p>
+                    <h1 class="hero-title">Gallery</h1>
+                    <dl class="hero-stats" id="stats"><div class="stat stat-placeholder"><dt>&nbsp;</dt><dd>–</dd></div></dl>
+                </div>
+            </div>
+        </header>
+
+        <main class="page gallery">
+            <div class="toolbar" id="toolbar">
+                <div class="toolbar-row">
+                    <div class="gallery-views" id="galleryViews" role="group" aria-label="View"></div>
+                    <div id="adminControls"></div>
+                </div>
+            </div>
+
+            <div id="galleryRoot"><p class="muted pulse">Loading…</p></div>
+        </main>
+
+        <!-- include footer -->
+        <!-- include scripts -->
+        <script src="/js/gallery.js"></script>
+    </body>
+</html>

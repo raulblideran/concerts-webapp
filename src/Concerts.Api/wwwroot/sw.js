@@ -6,7 +6,7 @@
 // has opened. Four caches:
 //   concerts-<stamp>  pages, scripts, styles, pictures of the design: replaced by each deploy
 //   offline-data      the concerts, bands and venues, and when they were saved
-//   offline-images    posters and the bands' pictures
+//   offline-images    posters, the bands' pictures and the small copies of your photos
 //   offline-fonts     Google Fonts and the QR-code library
 const VERSION = "{{stamp}}";
 const DEV = "{{environment}}" === "Development";
@@ -20,12 +20,12 @@ const STATE = "/offline-state"; // in offline-data: { at, version, complete }, r
 
 // Pages that work offline (and any band's, which is one page for them all). The form needs the network anyway.
 const BAND = "/bands/0";
-const PAGES = ["/", "/upcoming", "/bands", "/venues", "/stats", BAND];
+const PAGES = ["/", "/upcoming", "/bands", "/venues", "/gallery", "/stats", BAND];
 const pageOf = (path) => (/^\/bands\/\d+$/.test(path) ? BAND : path === "/index.html" ? "/" : path.replace(/\.html$/, ""));
 const EXTRAS = [OFFLINE_URL, "/manifest.webmanifest", "/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png"];
 // Read-only, anonymous data. Everything else under /api/ (sign-in, users, lookups, edits, set lists) always goes
 // straight to the network and is never kept.
-const API = ["/api/concerts", "/api/bands", "/api/venues", "/api/lookup/status"];
+const API = ["/api/concerts", "/api/bands", "/api/venues", "/api/photos", "/api/lookup/status"];
 const REQUIRED = new Set(["/api/concerts", "/api/bands"]); // without these there's no copy
 const CDN_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com"]);
 const WAIT_MS = 4000; // a weak signal: how long before the saved copy is shown instead
@@ -89,7 +89,7 @@ self.addEventListener("fetch", (event) => {
 
     if (url.pathname.startsWith("/api/")) {
         const path = url.pathname.replace(/\/$/, "");
-        if (/^\/api\/(bands\/\d+\/image\/\w+|concerts\/\d+\/poster)$/.test(path)) event.respondWith(picture(event, url));
+        if (/^\/api\/(bands\/\d+\/image\/\w+|concerts\/\d+\/poster|photos\/\d+\/small)$/.test(path)) event.respondWith(picture(event, url));
         else if (API.includes(path) && !url.search) event.respondWith(networkFirst(event, DATA, path));
         else {
             const saved = derived(path);
@@ -286,8 +286,8 @@ async function saveData() {
     );
     const cache = await caches.open(DATA);
     for (const [path, res] of answers) if (res) await cache.put(path, res);
-    const [concerts, bands] = await Promise.all(["/api/concerts", "/api/bands"].map(savedJson));
-    return { concerts, bands };
+    const [concerts, bands, photos] = await Promise.all(["/api/concerts", "/api/bands", "/api/photos"].map(savedJson));
+    return { concerts, bands, photos: photos ?? [] };
 }
 
 async function saveShell() {
@@ -326,12 +326,13 @@ async function saveFonts(shell) {
     await pool([...files], 6, keep);
 }
 
-// Every poster and band picture, and none that nothing uses any more. Returns how many couldn't be had.
-async function savePictures({ concerts, bands }) {
+// Every poster, band picture and photo, and none that nothing uses any more. Returns how many couldn't be had.
+async function savePictures({ concerts, bands, photos }) {
     const wanted = new Set();
     const add = (address) => address && wanted.add(new URL(address, location.origin).href);
     for (const c of concerts) add(c.posterUrl);
     for (const b of bands) [b.photoUrl, b.logoUrl, b.artUrl].forEach(add);
+    for (const p of photos) add(`/api/photos/${p.id}/small?v=${p.v}`); // as js/gigs.js makes it; the big ones would fill the phone
 
     const cache = await caches.open(IMAGES);
     const have = new Set((await cache.keys()).map((r) => r.url));

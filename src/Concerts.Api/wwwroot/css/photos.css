@@ -1,0 +1,857 @@
+/* Your own photos: the Gallery page (js/gallery.js), one over the whole screen (js/photo-viewer.js), adding them
+   (js/photo-upload.js) and the strip on a concert's ticket (js/concert-popup.js). */
+
+/* ---------- the page ---------- */
+
+.gallery-views {
+    display: flex;
+    gap: 26px;
+    margin-right: auto;
+}
+
+.gallery-views a {
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    color: var(--ink-2);
+    font-size: 17px;
+    text-decoration: none;
+}
+
+.gallery-views a:hover {
+    color: var(--ink);
+}
+
+.gallery-views a[aria-current] {
+    border-bottom-color: var(--accent);
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.gallery-back {
+    display: inline-block;
+    margin-top: 18px;
+}
+
+.gallery .empty .btn {
+    margin-top: 18px;
+}
+
+/* A show down the side, with a line along everything that's from it */
+.photo-show {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 50px; /* js/gallery.js few() has these widths too */
+    margin-top: 26px;
+}
+
+.photo-show + .photo-show {
+    margin-top: 70px;
+}
+
+/* stays beside its photos as they scroll by, under the toolbar */
+.photo-show > header > div {
+    position: sticky;
+    top: 96px;
+}
+
+.photo-show h2 {
+    margin: 0 0 16px;
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    font-stretch: var(--display-stretch);
+    font-size: 40px;
+    line-height: 1;
+    letter-spacing: var(--display-tracking);
+    text-transform: var(--display-case);
+    overflow-wrap: break-word;
+}
+
+.photo-show :is(h2, h3) a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+}
+
+.photo-show :is(h2, h3) a:hover {
+    color: var(--accent);
+}
+
+/* a round logo and a long one take up the same room */
+.photo-show .band-logo {
+    display: block;
+    width: calc(var(--logo) * sqrt(var(--shape, 2)));
+    max-width: 100%;
+    height: auto;
+}
+
+.photo-show h2 .band-logo {
+    --logo: 118px;
+}
+
+.photo-show header p {
+    margin: 0 0 2px;
+    color: var(--ink-2);
+}
+
+.photo-show header .link {
+    margin-top: 12px;
+}
+
+.photo-sets {
+    position: relative;
+    display: grid;
+    gap: 34px;
+}
+
+.photo-sets::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -26px;
+    width: 2px;
+    background: var(--accent);
+}
+
+.photo-show h3 {
+    --logo: 50px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 0 12px;
+    font-size: 22px;
+}
+
+.photo-show h3 span {
+    color: var(--ink-2);
+    font-size: 16px;
+    font-weight: 400;
+}
+
+/* rows of one height, each photo as wide as its shape: none is cropped by more than a hair */
+.photo-rows {
+    --row: clamp(150px, 13vw, 250px);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* takes up what's left of the last row, so its photos don't grow to fill it */
+.photo-rows::after {
+    content: "";
+    flex: 1000 1 0;
+}
+
+/* only the first few rows are shown, and they're full */
+.photo-rows.is-cut::after {
+    display: none;
+}
+
+.photo-tile {
+    position: relative;
+    flex: var(--r) 1 calc(var(--r) * var(--row));
+    aspect-ratio: var(--r);
+    max-width: calc(var(--r) * var(--row) * 1.6);
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--poster-bg);
+}
+
+.photo-tile img {
+    color: transparent; /* its description doesn't flash up while it loads */
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: opacity 0.2s;
+}
+
+.photo-tile:hover img {
+    opacity: 0.86;
+}
+
+/* the last one shown, which says how many more there are, fills its row */
+.photo-tile.has-more {
+    flex-grow: 1000;
+    aspect-ratio: auto;
+    min-height: var(--row);
+    max-width: none;
+}
+
+.photo-tile.has-more img {
+    position: absolute;
+    inset: 0;
+}
+
+.photo-tile.has-more span {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.64);
+    color: #fff;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.photo-tile:focus-visible,
+.wall-cell:focus-visible,
+.photo-strip button:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+/* ---------- shuffled ---------- */
+
+.wall {
+    position: relative;
+    margin: 18px calc(50% - var(--win) / 2) 0;
+    padding: 0 20px;
+}
+
+.wall-cells {
+    display: grid;
+    grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--cols), minmax(0, 1fr));
+    gap: 6px;
+}
+
+.wall-cell {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--poster-bg);
+    cursor: pointer;
+    animation: fade-in 0.7s ease var(--wait, 0ms) backwards;
+}
+
+.wall-cell:focus-visible {
+    z-index: 1;
+}
+
+.wall-cell img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 35%; /* heads are in the upper half */
+}
+
+.wall-cell img.is-coming {
+    animation: fade-in 1.2s ease;
+}
+
+.wall-name {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 34px 12px 10px;
+    background: linear-gradient(#0000, rgba(0, 0, 0, 0.78));
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+.wall-cell:is(:hover, :focus-visible) .wall-name {
+    opacity: 1;
+}
+
+.wall-bar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    z-index: 2;
+    display: flex;
+    gap: 8px;
+    transform: translateX(-50%);
+    transition: opacity 0.3s;
+}
+
+.wall-bar .btn {
+    background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+    white-space: nowrap;
+    box-shadow: var(--shadow);
+}
+
+/* full screen: the wall over the whole page, and anything opened from it on top */
+.is-wall-full .wall {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    margin: 0;
+    padding: 0;
+    background: #000;
+}
+
+.is-wall-full .wall-cells {
+    height: 100%;
+    gap: 4px;
+}
+
+.is-wall-full .wall-cell {
+    border-radius: 0;
+}
+
+.is-wall-full body {
+    overflow: hidden;
+}
+
+.is-wall-full .wall.is-idle {
+    cursor: none;
+}
+
+.is-wall-full .wall.is-idle :is(.wall-bar, .wall-name) {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.is-wall-full .wall.is-idle .wall-cell {
+    cursor: none;
+}
+
+/* ---------- one photo ---------- */
+
+.photo-viewer {
+    z-index: 1100; /* the dialogs' layer: whichever was opened last is on top */
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.95);
+    color: #fff;
+}
+
+.viewer-stage {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    place-items: safe center;
+    width: 100%;
+    min-height: 0;
+    padding: 18px 84px 10px;
+    overflow: hidden;
+    touch-action: pan-y pinch-zoom;
+}
+
+/* as big as fits, and never over its own size */
+.viewer-photo {
+    display: block;
+    width: min(100%, calc(var(--w) * 1px), calc((100dvh - 96px) * var(--w) / var(--h)));
+    height: auto;
+    cursor: zoom-in;
+    user-select: none;
+}
+
+.is-zoomed .viewer-stage {
+    padding: 0;
+    overflow: auto;
+    touch-action: auto;
+}
+
+.is-zoomed .viewer-photo {
+    width: calc(var(--w) * 1px / var(--dpr, 1));
+    max-width: none;
+    cursor: grab;
+}
+
+.is-zoomed .viewer-photo:active {
+    cursor: grabbing;
+}
+
+.is-zoomed .modal-nav {
+    display: none;
+}
+
+.photo-viewer :is(.close, .modal-nav) {
+    border-color: rgba(255, 255, 255, 0.35);
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+}
+
+.photo-viewer .close {
+    width: 46px;
+    height: 46px;
+    font-size: 26px;
+}
+
+.viewer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 26px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 24px calc(14px + env(safe-area-inset-bottom));
+}
+
+.viewer-text {
+    margin: 0;
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.viewer-text a {
+    margin-right: 10px;
+    color: #fff;
+    font-weight: 700;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+}
+
+.viewer-count {
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.viewer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.viewer-tools .btn:not(.btn-danger) {
+    border-color: rgba(255, 255, 255, 0.35);
+    background: none;
+    color: #fff;
+}
+
+.viewer-edit {
+    display: flex;
+    gap: 8px;
+}
+
+.viewer-edit[hidden],
+.viewer-edit [hidden] {
+    display: none;
+}
+
+.move-list {
+    max-height: min(520px, 60dvh);
+    margin: 0 -10px;
+}
+
+.move-list [aria-current] {
+    font-weight: 700;
+    color: var(--accent);
+}
+
+@media (max-width: 760px) {
+    .viewer-stage {
+        padding: 66px 0 8px;
+    }
+    .viewer-photo {
+        width: min(100%, calc((100dvh - 210px) * var(--w) / var(--h)));
+    }
+    .photo-viewer .modal-nav {
+        top: 50%;
+        bottom: auto;
+        width: 42px;
+        height: 42px;
+        transform: translateY(-50%);
+    }
+    .photo-viewer .modal-prev {
+        right: auto;
+        left: 8px;
+    }
+    .photo-viewer .modal-next {
+        right: 8px;
+    }
+    .photo-viewer .close {
+        top: calc(10px + env(safe-area-inset-top));
+        right: 10px;
+    }
+    .viewer-bar {
+        padding-inline: 16px;
+    }
+    .viewer-text {
+        flex: 1;
+    }
+    .viewer-tools {
+        width: 100%;
+        margin: 0;
+    }
+}
+
+/* ---------- on a concert's ticket ---------- */
+
+.ticket-photo-links {
+    display: flex;
+    gap: 18px;
+}
+
+.photo-strip {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.photo-strip button {
+    aspect-ratio: 1;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--poster-bg);
+    cursor: pointer;
+}
+
+.photo-strip img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: opacity 0.2s;
+}
+
+.photo-strip button:hover img {
+    opacity: 0.84;
+}
+
+@media (max-width: 760px) {
+    .photo-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+/* ---------- adding them ---------- */
+
+.up-lead {
+    margin: 0 0 6px;
+    font-size: 21px;
+    font-weight: 700;
+}
+
+.up-pick {
+    display: grid;
+    justify-items: center;
+    padding: 64px 24px;
+    border: 2px dashed var(--line-strong);
+    border-radius: var(--radius);
+    text-align: center;
+}
+
+.up-pick .muted {
+    max-width: 52ch;
+    margin: 0;
+}
+
+.up-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+.up-dialog .panel.is-dropping {
+    border-color: var(--accent);
+}
+
+.is-dropping .up-pick {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.up-notes {
+    margin: 0 0 20px;
+    padding: 0;
+    list-style: none;
+    color: var(--ink-2);
+}
+
+.up-group {
+    margin-bottom: 30px;
+}
+
+.up-group header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 22px;
+    margin-bottom: 12px;
+}
+
+.up-group h3 {
+    margin: 0;
+    font-size: 19px;
+}
+
+.up-group.is-left h3 {
+    color: var(--ink-2);
+}
+
+.up-group header p {
+    margin: 2px 0 0;
+    font-size: 15px;
+    color: var(--ink-2);
+}
+
+.up-selects {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.up-group .select-button {
+    width: 300px;
+    max-width: 100%;
+}
+
+.up-group [data-band-slot] .select-button {
+    width: 230px;
+}
+
+.up-group header .band-line {
+    width: 100%;
+    margin: 0;
+}
+
+/* while some are picked, their band stays in reach however far down they are */
+.up-group:has([aria-pressed="true"]) header {
+    position: sticky;
+    top: -28px;
+    z-index: 3;
+    margin-inline: -28px;
+    padding: 12px 28px;
+    margin-block: -12px 0;
+    background: var(--surface);
+}
+
+.band-line .link {
+    margin-left: 10px;
+}
+
+/* these need an answer */
+.up-group.is-lost .select-button {
+    border-color: var(--accent);
+}
+
+.up-thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.up-thumbs li {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--poster-bg);
+}
+
+.up-thumbs .mark {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.up-thumbs .mark:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: -3px;
+}
+
+/* a picked one: framed, with a tick */
+.up-thumbs .mark[aria-pressed="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border: 3px solid var(--accent);
+    border-radius: 3px;
+}
+
+.up-thumbs .mark[aria-pressed="true"]::after {
+    content: "✓";
+    position: absolute;
+    bottom: 6px;
+    left: 6px;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.up-thumbs img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.up-thumbs canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+.up-thumbs canvas.is-drawn {
+    opacity: 1;
+}
+
+.up-group.is-lost canvas.is-drawn {
+    opacity: 0.6;
+}
+
+.up-thumbs [data-drop] {
+    z-index: 2;
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    font-size: 17px;
+    line-height: 1;
+}
+
+@media (hover: hover) {
+    .up-thumbs [data-drop] {
+        opacity: 0;
+    }
+    .up-thumbs li:hover [data-drop],
+    .up-thumbs [data-drop]:focus-visible {
+        opacity: 1;
+    }
+}
+
+.up-more {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-size: 18px;
+    font-weight: 700;
+}
+
+/* the button stays in reach under a long list */
+.up-foot {
+    position: sticky;
+    bottom: -28px;
+    z-index: 4; /* over the photos, and a group's pinned heading */
+    margin: 0 -28px -28px;
+    padding: 14px 28px 20px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+}
+
+.up-foot .muted {
+    margin: 0 0 10px;
+}
+
+.up-bar {
+    display: block;
+    width: 100%;
+    height: 10px;
+    margin: 14px 0 12px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 5px;
+    background: var(--raised);
+    accent-color: var(--accent);
+}
+
+.up-bar::-webkit-progress-bar {
+    background: var(--raised);
+}
+
+.up-bar::-webkit-progress-value {
+    background: var(--accent);
+    transition: width 0.3s;
+}
+
+.up-bar::-moz-progress-bar {
+    background: var(--accent);
+}
+
+.up-failed {
+    margin: 0 0 18px;
+    padding: 0;
+    list-style: none;
+    font-size: 15px;
+    color: var(--ink-2);
+}
+
+/* no room beside them: the show goes on top */
+@media (max-width: 900px) {
+    .photo-show {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+    .photo-show + .photo-show {
+        margin-top: 54px;
+    }
+    .photo-show > header > div {
+        position: static;
+    }
+    .photo-show h2 {
+        margin-bottom: 10px;
+        font-size: 32px;
+    }
+    .photo-show h2 .band-logo {
+        --logo: 74px;
+    }
+    .photo-sets {
+        padding-left: 14px;
+    }
+    .photo-sets::before {
+        left: 0;
+    }
+}
+
+@media (max-width: 760px) {
+    .gallery-views {
+        gap: 20px;
+    }
+    .photo-rows {
+        --row: 116px;
+        gap: 4px;
+    }
+    .wall {
+        padding: 0 6px;
+    }
+    .wall-cells {
+        gap: 4px;
+    }
+    .wall-bar .btn {
+        padding-inline: 12px;
+    }
+    .up-pick {
+        padding: 36px 16px;
+    }
+    .up-selects,
+    .up-selects > div {
+        width: 100%;
+    }
+    .up-group [data-band-slot] .select-button,
+    .up-group .select-button {
+        width: 100%;
+    }
+}

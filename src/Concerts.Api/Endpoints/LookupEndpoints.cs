@@ -10,9 +10,8 @@ public static class LookupEndpoints
 {
     public static void MapLookupEndpoints(this IEndpointRouteBuilder app)
     {
-        // which keys there are, so the pages know what to offer
-        app.MapGet("/api/lookup/status", (SetlistFmClient setlists, TicketmasterClient tickets) =>
-            Results.Ok(new { setlistFm = setlists.Enabled, ticketmaster = tickets.Enabled }));
+        // whether there's a key, so the pages know what to offer
+        app.MapGet("/api/lookup/status", (SetlistFmClient setlists) => Results.Ok(new { setlistFm = setlists.Enabled }));
 
         var lookup = app.MapGroup("/api/lookup").RequireAuthorization(Policies.Editor).RequireRateLimiting("lookup");
 
@@ -50,17 +49,11 @@ public static class LookupEndpoints
             });
         });
 
-        // The shows a band has coming up, the next one first ("Who are you going to see?")
-        lookup.MapGet("/upcoming", async (string? band, int? year, string? city, string? country, TicketmasterClient tickets, CancellationToken ct) =>
-        {
-            if (string.IsNullOrWhiteSpace(band) || band.Length > 200 || year is < 1950 or > 2200) return Results.Problem("Which band, and which year?", statusCode: 400);
-            if (!tickets.Enabled) return Results.Problem("There's no Ticketmaster key yet (TicketmasterKey).", statusCode: 503);
-            return await Answer(async () =>
-            {
-                var (shows, similar) = await tickets.ComingUpAsync(band.Trim(), country, year, city, UkTime.Today(), ct);
-                return new { shows, similar, more = false };
-            });
-        });
+        // "Who are you going to see?": a link to the event, or words like "slipknot saturday 3 july wembley stadium"
+        lookup.MapGet("/coming", async (string? q, ComingShows shows, CancellationToken ct) =>
+            string.IsNullOrWhiteSpace(q) || q.Length > 2000 || (q.Length > 300 && !EventPages.IsLink(q.Trim()))
+                ? Results.Problem("Who are you going to see?", statusCode: 400)
+                : Results.Ok(await shows.ReadAsync(q, UkTime.Today(), ct)));
 
         // The tour the shows around a night were on, when setlist.fm doesn't name that night's
         lookup.MapGet("/tour", async (string? band, DateOnly? date, ConcertsDbContext db, SetlistFmClient setlists, CancellationToken ct) =>

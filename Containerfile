@@ -51,6 +51,7 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
     ConnectionStrings__Concerts="Data Source=/data/concerts.db" \
     DataProtection__KeysPath=/data/keys \
+    Photos__Path=/data/photos \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 USER app

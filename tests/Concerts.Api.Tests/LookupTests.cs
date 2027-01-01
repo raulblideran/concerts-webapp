@@ -138,6 +138,111 @@ public class LookupTests(EditorApp app) : IClassFixture<EditorApp>
         Assert.Equal(before, app.Web.Asked.Count(u => u.Contains("nominatim")));
     }
 
+    [Theory]
+    [InlineData("\"road\":\"Zig-a-Zag Allée Steps\"", null)] // Wembley Stadium's nearest "road"
+    [InlineData("\"road\":\"Zig-a-Zag Allée Footpath\"", null)]
+    [InlineData("\"road\":\"Burniston Road\"", "Burniston Road")]
+    [InlineData("\"house_number\":\"3\",\"road\":\"Castle Steps\"", "3 Castle Steps")] // a real address
+    public async Task A_path_isnt_a_venues_street(string address, string? street)
+    {
+        var name = $"Path Arena {Guid.NewGuid():N}";
+        app.Web.Json($"https://nominatim.openstreetmap.org/search?q={Uri.EscapeDataString(name)}", $$"""
+            [{"osm_type":"way","osm_id":5,"lat":"51.5","lon":"-0.2","type":"stadium","name":"{{name}}","address":{ {{address}},"city":"London","country_code":"gb"} }]
+            """);
+        var venues = await app.Editor.GetFromJsonAsync<List<JsonElement>>($"/api/lookup/venues?q={Uri.EscapeDataString(name)}");
+        Assert.Equal(street, venues!.Single().GetProperty("street").GetString());
+    }
+
+    private const string Map = "https://nominatim.openstreetmap.org/search?q=";
+
+    private static string OnMap(string name, string category, string type, string city, long id, string? road = null, string country = "gb") => $$"""
+        {"osm_type":"way","osm_id":{{id}},"lat":"53.{{id}}","lon":"-2.{{id}}","category":"{{category}}","type":"{{type}}","name":"{{name}}",
+         "address":{"city":"{{city}}","state":"England","country":"United Kingdom","country_code":"{{country}}"{{(road is null ? "" : $",\"road\":\"{road}\",\"postcode\":\"M1 1AA\"")}} },"extratags":{"website":"https://venue.example/{{id}}"} }
+        """;
+
+    /// <summary>Saves a concert there, and looks for the venue as the site does in the background.</summary>
+    private async Task<JsonElement> PlaceAsync(string name, string? city = "Manchester", string? street = null, string? countryCode = "GB")
+    {
+        var c = await app.AddAsync(new { kind = "Concert", year = 2024, venue = new { name, city, street, country = "United Kingdom", countryCode }, acts = new[] { new { band = "Somebody", role = "Headliner" } } });
+        return await LookForPlacesAsync(c.GetProperty("venue").Id());
+    }
+
+    private async Task<JsonElement> LookForPlacesAsync(int id)
+    {
+        using var scope = app.Services.CreateScope();
+        var places = scope.ServiceProvider.GetRequiredService<VenuePlaces>();
+        foreach (var v in await places.WaitingAsync()) await places.LookUpAsync(v);
+        return (await app.CreateClient().GetFromJsonAsync<List<JsonElement>>("/api/venues"))!.Single(v => v.Id() == id);
+    }
+
+    private static long? PlaceOf(JsonElement venue) => venue.GetProperty("osmId").ValueKind == JsonValueKind.Null ? null : venue.GetProperty("osmId").GetInt64();
+
+    [Fact]
+    public async Task A_venue_saved_without_a_place_gets_one_by_itself()
+    {
+        // as OpenStreetMap had them on 1 January 2027: a new sponsor, no sponsor and the next town, and only the first part of the name
+        app.Web.Json($"{Map}First%20Direct%20Arena%2C%20Leeds%2C%20United%20Kingdom", $"[{OnMap("First Direct Arena", "highway", "bus_stop", "Leeds", 100)},{OnMap("First Direct Bank Arena", "amenity", "theatre", "Leeds", 101, "Jacob Street")}]");
+        app.Web.Json($"{Map}O2%20Victoria%20Warehouse%2C%20Manchester%2C%20United%20Kingdom", $"[{OnMap("Victoria Warehouse", "landuse", "retail", "Trafford", 102)}]");
+        app.Web.Json($"{Map}Victoria%20Warehouse%2C%20Manchester%2C%20United%20Kingdom", $"[{OnMap("Victoria Warehouse", "landuse", "retail", "Trafford", 102)},{OnMap("Victoria Warehouse", "building", "yes", "Trafford", 103, "Trafford Wharf Road")}]");
+        app.Web.Json($"{Map}Club%20Academy%2C%20University%20of%20Manchester%20Students%27%20Union%2C%20United%20Kingdom", "[]");
+        app.Web.Json($"{Map}Club%20Academy%2C%20Manchester%2C%20United%20Kingdom", $"[{OnMap("Club Academy", "amenity", "events_venue", "Manchester", 104, "Oxford Road")}]");
+
+        var arena = await PlaceAsync("First Direct Arena", "Leeds");
+        Assert.Equal((101, "First Direct Arena", "Jacob Street", 53.101), (PlaceOf(arena), arena.Str("name"), arena.Str("street"), arena.GetProperty("latitude").GetDouble()));
+        var warehouse = await PlaceAsync("O2 Victoria Warehouse");
+        Assert.Equal((103, "O2 Victoria Warehouse", "Manchester", "Trafford Wharf Road"), (PlaceOf(warehouse), warehouse.Str("name"), warehouse.Str("city"), warehouse.Str("street")));
+        var club = await PlaceAsync("Club Academy, University of Manchester Students' Union");
+        Assert.Equal((104, "Club Academy, University of Manchester Students' Union", "https://venue.example/104"), (PlaceOf(club), club.Str("name"), club.Str("website")));
+    }
+
+    [Fact]
+    public async Task Only_a_place_that_is_surely_the_venue_is_taken()
+    {
+        app.Web.Json($"{Map}Apollo%20Rooms%2C%20Manchester", $"[{OnMap("Apollo Rooms", "highway", "residential", "Manchester", 110)},{OnMap("Apollo Rooms", "amenity", "parking", "Manchester", 111)},{OnMap("Apollo", "amenity", "theatre", "Manchester", 112)},{OnMap("Apollo Rooms Dental Practice", "amenity", "dentist", "Manchester", 113)}]");
+        Assert.Null(PlaceOf(await PlaceAsync("Apollo Rooms")));
+        app.Web.Json($"{Map}Apollo%20Hall%2C%20Manchester", $"[{OnMap("Apollo Hall", "amenity", "theatre", "Manchester", 114, country: "us")}]");
+        Assert.Null(PlaceOf(await PlaceAsync("Apollo Hall")));
+
+        // no city, or only the city: there's nothing to be sure by, so nobody is asked
+        var asked = app.Web.Asked.Count;
+        Assert.Null(PlaceOf(await PlaceAsync("Village Hall", city: null)));
+        Assert.Null(PlaceOf(await PlaceAsync("London", "London")));
+        Assert.Equal(asked, app.Web.Asked.Count);
+    }
+
+    [Fact]
+    public async Task A_venue_that_isnt_on_the_map_is_looked_for_once_until_its_name_changes()
+    {
+        app.Web.Json($"{Map}Secret%20Cellar%2C%20Manchester", "[]");
+        app.Web.Json($"{Map}Known%20Cellar%2C%20Manchester", $"[{OnMap("Known Cellar", "amenity", "nightclub", "Manchester", 120, "Cellar Street")}]");
+        var v = await PlaceAsync("Secret Cellar", street: "1 My Street");
+        Assert.Null(PlaceOf(v));
+        int Asked() => app.Web.Asked.Count(u => u.Contains("Cellar"));
+        var before = Asked();
+        await LookForPlacesAsync(v.Id());
+        Assert.Equal(before, Asked());
+
+        (await app.Editor.PutAsJsonAsync($"/api/venues/{v.Id()}", new { name = "Known Cellar", street = "1 My Street", city = "Manchester", country = "United Kingdom", countryCode = "GB" })).EnsureSuccessStatusCode();
+        v = await LookForPlacesAsync(v.Id());
+        Assert.Equal((120, "1 My Street", "M1 1AA"), (PlaceOf(v), v.Str("street"), v.Str("postcode"))); // what was typed stays
+
+        // a map that isn't answering is asked again
+        app.Web.Status($"{Map}Busy%20Cellar%2C%20Manchester", HttpStatusCode.TooManyRequests);
+        var busy = await PlaceAsync("Busy Cellar");
+        app.Web.Json($"{Map}Busy%20Cellar%2C%20Manchester", $"[{OnMap("Busy Cellar", "amenity", "nightclub", "Manchester", 121)}]");
+        Assert.Equal((null, 121), (PlaceOf(busy), PlaceOf(await LookForPlacesAsync(busy.Id()))));
+    }
+
+    [Fact]
+    public async Task A_name_with_a_comma_is_searched_by_its_first_part_too()
+    {
+        app.Web.Json($"{Map}Small%20Room%2C%20Big%20Union%2C%20Leeds", "[]");
+        app.Web.Json($"{Map}Small%20Room%2C%20Leeds", $"[{OnMap("Small Room", "amenity", "events_venue", "Leeds", 130)}]");
+        var found = await app.Editor.GetFromJsonAsync<List<JsonElement>>($"/api/lookup/venues?q={Uri.EscapeDataString("Small Room, Big Union, Leeds")}");
+        Assert.Equal("Small Room", Assert.Single(found!).Str("name"));
+        Assert.False(found![0].TryGetProperty("holdsPeople", out _)); // only for the site itself
+    }
+
     private static string SetJson(string id, string band, string songs = "", string date = "10-12-2025", string tour = "A Work Of Art") => $$$$"""
         {"id":"{{{{id}}}}","eventDate":"{{{{date}}}}","artist":{"mbid":"","name":"{{{{band}}}}"},"url":"https://www.setlist.fm/setlist/x/2025/{{{{id}}}}.html",
          "venue":{"id":"6bd6ca6e","name":"Motorpoint Arena","city":{"name":"Nottingham","country":{"code":"GB","name":"United Kingdom"}}},
@@ -581,98 +686,9 @@ public class EventLogoTests(EditorApp app) : IClassFixture<EditorApp>
     }
 }
 
-/// <summary>A band's upcoming shows, from Ticketmaster (its answers have this shape in its documentation).</summary>
-public class ComingUpLookupTests(EditorApp app) : IClassFixture<EditorApp>
-{
-    private const string Search = "https://app.ticketmaster.com/discovery/v2/events.json?keyword=";
-
-    private static object Event(string name, string date, string[] bands, string city = "Manchester", string venue = "AO Arena", string status = "onsale", bool tba = false, string? end = null) => new
-    {
-        id = Guid.NewGuid().ToString("N"), name, url = "https://www.ticketmaster.co.uk/event/1",
-        dates = new { start = new { localDate = date, dateTBA = tba, dateTBD = false }, end = end is null ? null : new { localDate = end }, status = new { code = status } },
-        _embedded = new
-        {
-            venues = new[] { new { name = venue, postalCode = "M3 1AR", city = new { name = city }, country = new { name = "Great Britain", countryCode = "GB" }, address = new { line1 = "Hunts Bank" }, location = new { longitude = "-2.24404", latitude = "53.48811" } } },
-            attractions = bands.Select(b => new { name = b }).ToArray(),
-        },
-    };
-
-    private async Task<List<JsonElement>> AskAsync(string band, string rest = "", params object[] events)
-    {
-        app.Web.Json($"{Search}{Uri.EscapeDataString(band)}&", JsonSerializer.Serialize(new { _embedded = new { events }, page = new { totalElements = events.Length } }));
-        return (await app.Editor.GetFromJsonAsync<JsonElement>($"/api/lookup/upcoming?band={Uri.EscapeDataString(band)}{rest}")).Items("shows").ToList();
-    }
-
-    [Fact]
-    public async Task A_show_comes_with_its_address_tour_and_support()
-    {
-        var show = Assert.Single(await AskAsync("Priest Band", "&country=GB", Event("Priest Band: Faithkeepers Tour 2090", "2090-07-21", ["Support Act", "Priest Band"])));
-        Assert.Equal(("2090-07-21", "AO Arena", "Hunts Bank", "Manchester", "M3 1AR", "United Kingdom", "GB", "Faithkeepers Tour"),
-            (show.Str("date"), show.Str("venue"), show.Str("street"), show.Str("city"), show.Str("postcode"), show.Str("country"), show.Str("countryCode"), show.Str("tour")));
-        Assert.Equal(["Priest Band", "Support Act"], show.Items("lineUp").Select(b => b.GetString())); // the night is named after the headliner
-        Assert.Contains(app.Web.Asked, u => u.StartsWith($"{Search}Priest%20Band&countryCode=GB&classificationName=music", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task One_night_is_listed_once_and_what_isnt_on_is_left_out()
-    {
-        var shows = await AskAsync("Night Band", "",
-            Event("Night Band - VIP Package", "2090-07-21", ["Night Band", "Support Act", "Third Act"]), Event("Night Band", "2090-07-21", ["Night Band", "Support Act"]),
-            Event("Night Band", "2090-07-20", ["Night Band"], "Leeds"), Event("Night Band", "2090-07-23", ["Night Band"], "Cardiff", status: "cancelled"),
-            Event("Night Band", "2090-07-24", ["Night Band"], "Glasgow", tba: true), Event("Night Band", "2020-07-24", ["Night Band"], "London"),
-            Event("The Night Band Tribute", "2090-07-25", ["Night Band Tribute"], "Hull"));
-        Assert.Equal(["2090-07-20", "2090-07-21"], shows.Select(s => s.Str("date")));
-        Assert.Equal(["Night Band", "Support Act"], shows[1].Items("lineUp").Select(b => b.GetString()));
-        Assert.Equal("2090-07-20", Assert.Single(await AskAsync("Night Band", "&city=leeds")).Str("date")); // from the answer it kept
-        Assert.Empty(await AskAsync("Night Band", "&year=2091"));
-    }
-
-    [Fact]
-    public async Task A_close_name_is_offered()
-    {
-        Assert.Empty(await AskAsync("Film Music", "", Event("Film Music Live", "2090-07-21", ["Film Music Live"])));
-        var answer = await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/upcoming?band=Film%20Music");
-        Assert.Equal(["Film Music Live"], answer.Items("similar").Select(n => n.GetString()));
-    }
-
-    [Fact]
-    public async Task A_festival_is_one_and_the_opener_isnt_the_headliner()
-    {
-        var shows = await AskAsync("Small Band", "",
-            Event("Loud Festival 2090", "2090-06-10", ["Loud Festival", "Big Band", "Small Band"], "Derby", end: "2090-06-12"), Event("Big Band + Small Band", "2090-06-20", ["Big Band", "Small Band"]));
-        Assert.Equal(("Loud Festival", "2090-06-12", null), (shows[0].Str("festival"), shows[0].Str("endDate"), shows[0].Str("tour")));
-        Assert.Equal(["Big Band", "Small Band"], shows[0].Items("lineUp").Select(b => b.GetString()));
-        Assert.Equal((null, "Big Band"), (shows[1].Str("festival"), shows[1].Items("lineUp").First().GetString()));
-    }
-
-    [Theory]
-    [InlineData("Judas Priest: Faithkeepers Tour 2027", "Faithkeepers Tour")]
-    [InlineData("Judas Priest Faithkeepers Tour", "Faithkeepers Tour")]
-    [InlineData("Judas Priest - Faithkeepers World Tour 2027/28 + Special Guests", "Faithkeepers World Tour")]
-    [InlineData("Guns N’ Roses | Not In This Lifetime Tour (Rescheduled)", "Not In This Lifetime Tour")]
-    [InlineData("Judas Priest - UK Tour 2027", null)]
-    [InlineData("Judas Priest - World Tour", null)]
-    [InlineData("Judas Priest", null)]
-    public void The_tour_is_read_out_of_the_name(string name, string? tour) =>
-        Assert.Equal(tour, TicketmasterClient.TourIn(name, ["Judas Priest", "Guns N' Roses"]));
-
-    [Fact]
-    public async Task Nothing_on_sale_is_an_empty_list_and_down_doesnt_give_the_key_away()
-    {
-        app.Web.Json($"{Search}Quiet%20Band&", """{"page":{"size":200,"totalElements":0,"totalPages":0,"number":0}}""");
-        Assert.Empty((await app.Editor.GetFromJsonAsync<JsonElement>("/api/lookup/upcoming?band=Quiet%20Band")).Items("shows"));
-        app.Web.Status($"{Search}Down%20Band&", HttpStatusCode.Unauthorized);
-        var down = await app.Editor.GetAsync("/api/lookup/upcoming?band=Down%20Band");
-        Assert.Equal(HttpStatusCode.BadGateway, down.StatusCode);
-        Assert.DoesNotContain("test-key", await down.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().GetAsync("/api/lookup/upcoming?band=x")).StatusCode);
-    }
-}
-
 public class NoKeyApp : EditorApp
 {
     public override string SetlistFmKey => "";
-    public override string TicketmasterKey => "";
 }
 
 public class NoSetlistKeyTests(NoKeyApp app) : IClassFixture<NoKeyApp>
@@ -682,9 +698,7 @@ public class NoSetlistKeyTests(NoKeyApp app) : IClassFixture<NoKeyApp>
     {
         Assert.False((await app.CreateClient().GetFromJsonAsync<JsonElement>("/api/lookup/status")).GetProperty("setlistFm").GetBoolean());
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await app.Editor.GetAsync("/api/lookup/shows?band=x&year=2025")).StatusCode);
-        Assert.False((await app.CreateClient().GetFromJsonAsync<JsonElement>("/api/lookup/status")).GetProperty("ticketmaster").GetBoolean());
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await app.Editor.GetAsync("/api/lookup/upcoming?band=x")).StatusCode);
-        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("setlist.fm") || u.Contains("ticketmaster"));
+        Assert.DoesNotContain(app.Web.Asked, u => u.Contains("setlist.fm"));
     }
 }
 

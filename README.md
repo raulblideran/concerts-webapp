@@ -24,7 +24,6 @@ container starts, so after a change run `./dev.sh down` and `./dev.sh`.
 | Variable | |
 |---|---|
 | `Lookup__SetlistFmKey` | your free key from [setlist.fm](https://www.setlist.fm/settings/api). Without it, a band's past shows and set lists are hidden and everything else works |
-| `Lookup__TicketmasterKey` | your free key (the "Consumer Key") from [Ticketmaster](https://developer.ticketmaster.com). Without it, the Upcoming form doesn't list a band's shows |
 | `Auth__RequireMfa` | `true` (default): nobody can change anything until they've set up two-factor |
 
 ## dev.sh
@@ -40,13 +39,13 @@ container starts, so after a change run `./dev.sh down` and `./dev.sh`.
 | `./dev.sh shell` / `./dev.sh dotnet …` | a shell, or any dotnet command, in the container |
 | `./dev.sh rebuild` / `down` / `nuke` | rebuild the image; remove the pod; remove the pod **and** the database |
 
-`concerts-data` is mounted at `/data` and holds `concerts.db` and the key ring for cookies and two-factor. To look
-inside: `./dev.sh shell`, then `sqlite3 /data/concerts.db`.
+`concerts-data` is mounted at `/data` and holds `concerts.db`, your photos in `photos/` and the key ring for cookies
+and two-factor. To look inside: `./dev.sh shell`, then `sqlite3 /data/concerts.db`.
 
 ## What's kept, and where it comes from
 
-Everything you save is in our own database: concerts, acts, bands, tours, festivals, venues, prices and pictures. If one
-of these sites goes away, nothing you've saved does.
+Everything you save is in our own database: concerts, acts, bands, tours, festivals, venues, prices and pictures. Your
+own photos are files beside it. If one of these sites goes away, nothing you've saved does.
 
 | Source | Gives | Key |
 |---|---|---|
@@ -57,7 +56,7 @@ of these sites goes away, nothing you've saved does.
 | [OpenStreetMap](https://nominatim.org) | a venue's address, coordinates and website; the map | none |
 | [Wikidata](https://www.wikidata.org) | a venue's capacity, where it has one | none |
 | [setlist.fm](https://www.setlist.fm) | a band's past shows: date, venue, tour and who else played; set lists | free |
-| [Ticketmaster](https://developer.ticketmaster.com) | a band's upcoming shows: date, venue and its address, tour and support | free |
+| a link you paste in Upcoming | the show on that page: date, venue, tour and support | none |
 
 Pictures are copied into the database, shrunk to the size the site shows. **Choose pictures** on a band's page offers
 every photo, wide picture and logo found, or takes your own file or link; what you choose is never replaced by a
@@ -68,9 +67,44 @@ lookup. Photos from Commons are credited to their photographer at the foot of th
 - A new band is looked up shortly after you save the concert. Pictures you chose yourself are never replaced.
 - Set lists are fetched when you open a concert, credited to setlist.fm and kept in memory only, never in the database.
 - Requests say they come from `concerts-webapp/1.0` and carry nothing about you.
+- A venue saved without coordinates is looked for on OpenStreetMap in the background, so it's on the map too. It's only
+  taken when its name and city leave no doubt; otherwise the Venues page says it isn't on the map yet.
 - OpenStreetMap allows one search a second and none while you type, so the venue search runs on Enter or its button.
 
 A concert is **upcoming** while its last day is today or later (UK time). The day after, it moves to Concerts by itself.
+
+### Adding an upcoming concert
+
+One box takes either of these, and you check the ticket it makes before adding it:
+
+- **A few words:** `slipknot saturday 3 july wembley stadium`. With only a weekday, the calendar opens with those days
+  marked. Without a year, it's the next one where the day and the date agree.
+- **A link to the event.** The site reads the details a page publishes for search engines, or its title and description.
+  A page with several shows lists them. Some sites refuse (Ticketmaster, See Tickets and Songkick do); then it uses what
+  the link itself says, or asks you to type it.
+
+No free service lists every upcoming show, so the site doesn't look for them by itself.
+
+### Bands without a concert
+
+**Add a band** on the Bands page keeps one you haven't seen, and **Want to see** puts it on a list of its own. Its page has
+a search for dates, and **I've got a ticket**, which starts an upcoming concert with it. A band you added stays until you
+remove it; any other goes when its last concert does.
+
+## Gallery
+
+Your own photos, which anyone can see: by show, one show at a time, or **Shuffle**, a wall that keeps changing.
+
+- **Adding:** drop any number of photos or a folder on the page. Each is matched to a show by the date the camera wrote in
+  it, or else by its file name; before 06:00 counts as the night before. You check the groups before anything is sent.
+- **Bands at a festival:** choose whose set the photos are from as you add them, for a whole day's or for the ones you
+  pick first. **Choose bands** on the festival's photos, or **Band** under a single one, does it later. The Gallery then
+  shows them by band, with the festival's logo down the side.
+- **Kept:** a WebP as big as the photo you gave, at quality 90 (about a quarter of a camera's JPEG), with copies 2560 and
+  800 pixels long for the viewer and the grids. **The original file isn't kept**, so keep yours. What a camera writes
+  into a photo, such as where it was taken, is removed.
+- **Limits:** JPEG, PNG or WebP, up to 40 MB and 64 megapixels. An iPhone's HEIC works from the iPhone itself or from Safari.
+- Deleting a concert deletes its photos. The same photo isn't added twice.
 
 ## Users and security
 
@@ -93,13 +127,16 @@ The same as `movies-webapp`.
 |---|---|
 | `GET /api/concerts`, `/api/concerts/{id}`, `/api/concerts/{id}/poster` | anyone |
 | `POST /api/concerts`, `PUT`/`DELETE /api/concerts/{id}` and its `/poster` | Editor |
+| `GET /api/photos`, `/api/photos?concert={id}`, `/api/photos/{id}/{full\|screen\|small}` | anyone |
+| `POST /api/concerts/{id}/photos` (one file), `PUT`/`DELETE /api/photos/{id}`, `PUT /api/photos/act` | Editor |
 | `GET /api/bands`, `/api/bands/{id}`, `/api/bands/{id}/image/{photo\|logo\|art}` | anyone |
+| `POST /api/bands`, `PUT /api/bands/{id}/want`, `DELETE /api/bands/{id}` (only one with no concerts) | Editor |
 | `PUT /api/bands/{id}`, `POST …/lookup`, `GET …/pictures`, `PUT`/`DELETE …/image/{kind}`, `POST …/image/{kind}/choose` | Editor |
 | `GET /api/tours/{id}/logo`, `/api/festivals/{id}/logo` | anyone |
 | `PUT`/`DELETE` of the same two | Editor |
 | `GET /api/venues` | anyone |
 | `PUT /api/venues/{id}` | Editor |
-| `GET /api/lookup/bands`, `/venues`, `/shows`, `/same-night` | Editor, 120 a minute |
+| `GET /api/lookup/bands`, `/venues`, `/shows`, `/coming`, `/same-night` | Editor, 120 a minute |
 | `GET /api/acts/{id}/setlist` | anyone |
 | `GET /api/export.csv` | Editor |
 | `/api/auth/*`, `/api/account/*` | signing in, and your own account |
@@ -118,9 +155,10 @@ src/Concerts.Api/
   Program.cs                    set-up, Identity, policies, rate limits, pages
   LinkPreview.cs                the og: tags chat apps read
   Cli.cs                        create-user, seed and lookup-bands
-  Data/                         Concert and its acts, bands, tours, festivals, venues, pictures, migrations
-  Endpoints/                    concerts, bands and venues, tours' and festivals' logos, lookups, auth, users
-  Services/                     saving a concert, the clients for the sites above
+  Data/                         Concert and its acts, bands, tours, festivals, venues, pictures, photos, migrations
+  Endpoints/                    concerts, photos, bands and venues, tours' and festivals' logos, lookups, auth, users
+  Services/                     saving a concert, the clients for the sites above; PhotoStore.cs converts and keeps
+                                photos; ComingShows.cs reads links (EventPages.cs) and words (ShowWords.cs)
   Import/                       seed.json and its logos, the CSV export
   wwwroot/
     partials/                   what the pages share: <!-- include topbar /bands -->
@@ -129,6 +167,7 @@ src/Concerts.Api/
     js/gigs.js                  how a concert is shown: titles, dates, covers, posters
     js/concert-form.js          the add and edit form, in a popup or on its own page (edit.html)
     js/concert-popup.js         the concert, as a concert ticket; js/ticket-image.js draws it as a picture to share
+    gallery.html                js/gallery.js, with js/photo-viewer.js, photo-upload.js and photo-bands.js; css/photos.css
     js/stage.js, js/views.js    the views; js/filters.js the filters; js/charts.js the charts
     js/auth.js                  signing in, two-factor, account and users
     js/theme.js, css/themes/    the themes
@@ -147,7 +186,7 @@ colour-blind readers.
 ## Offline
 
 Installed as an app, the site keeps a copy of itself on the device: every page but the forms, all concerts, bands and
-venues, and their pictures. It saves when opened, at most once an hour or after an edit, and with **Update now** in the
+venues, their pictures, and the small copies of your photos. It saves when opened, at most once an hour or after an edit, and with **Update now** in the
 account menu. Changes, signing in, set lists and the map's streets need a connection. A browser tab only keeps what
 it has opened.
 
@@ -160,10 +199,11 @@ keeps an outbound tunnel open, and the tunnel's published route sends `concerts.
 
 - **App user:** `concerts` (no sudo, no login shell) runs everything with rootless podman quadlets (`deploy/quadlet/`).
 - **Pod:** the app and `cloudflared` share it, which is why the movies site's tunnel can't be used. The app's files are
-  read-only, apart from the `concerts-data` volume, which holds the database and key ring.
+  read-only, apart from the `concerts-data` volume, which holds the database, photos and key ring.
 - **Updates:** GitHub Actions publishes `ghcr.io/raulblideran/concerts-webapp:latest` on every push to `main`, and
   `podman-auto-update` looks for it every 2 minutes. **A push is a deployment.**
-- **Backups:** every night at about 04:00 to `/home/concerts/backups`, keeping 30 days.
+- **Backups:** every night at about 04:00 to `/home/concerts/backups`, keeping 30 days of the database and one copy of
+  every photo. Photos you delete on the site stay in the backup.
 
 From this repo (the server address is in `deploy/secrets/host`):
 
@@ -176,15 +216,15 @@ From this repo (the server address is in `deploy/secrets/host`):
 ./deploy/vps.sh lookup-bands [--all]        # look up bands, tours and festivals now
 ./deploy/vps.sh update                      # pull the latest image right now
 ./deploy/vps.sh push-image                  # deploy a local build, without GitHub
-./deploy/vps.sh backup                      # back up and download to ./backups/
+./deploy/vps.sh backup                      # back up and download to ./backups/, with the photos that aren't there yet
 ./deploy/vps.sh install                     # re-apply config after editing deploy/ or deploy/secrets/
-./deploy/vps.sh restore <backup.db>         # replace the live database with a backup
-./deploy/vps.sh reset-db                    # back up, then wipe the live database (concerts and users)
+./deploy/vps.sh restore <backup.db>         # replace the live database with a backup, and put back its photos
+./deploy/vps.sh reset-db                    # back up, then wipe everything live (concerts, photos and users)
 ```
 
 Secrets live in `deploy/secrets/` (git-ignored; see the `*.example` files):
 - `host`: the server, e.g. `raul@203.0.113.10`
-- `app.env`: setlist.fm and Ticketmaster keys
+- `app.env`: the setlist.fm key
 - `ghcr.env`: a **classic** GitHub token with only `read:packages`; the movies site's works. Without it, auto-update is
   off and you deploy with `push-image`.
 - `cloudflared.env`: tunnel token. Until there's one, the site runs but can't be reached from outside.
@@ -194,10 +234,11 @@ Secrets live in `deploy/secrets/` (git-ignored; see the `*.example` files):
 1. Create an empty private GitHub repository, `concerts-webapp`. Push `main`, and wait for the **build** workflow.
 2. `./deploy/vps.sh install`, then `./deploy/vps.sh check`.
 3. Either start afresh with `create-user <name> --role Admin` and `seed`, or take your local database along, with its
-   concerts, ratings, pictures, account and two-factor:
+   concerts, ratings, pictures, photos, account and two-factor:
    ```bash
    podman exec concerts-dev-app sqlite3 /data/concerts.db ".backup '/tmp/local.db'"
    mkdir -p backups && podman cp concerts-dev-app:/tmp/local.db backups/local.db
+   podman cp concerts-dev-app:/data/photos backups/   # if you've added any; restore looks for them beside the file
    ./deploy/vps.sh restore backups/local.db
    ```
 4. In Cloudflare Zero Trust, under Networks → Tunnels, create a tunnel called `concerts`. Put its token in

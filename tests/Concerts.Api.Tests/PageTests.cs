@@ -8,7 +8,7 @@ namespace Concerts.Api.Tests;
 /// <summary>The pages as they're served, and what makes the site installable.</summary>
 public class PageTests(TestApp app) : IClassFixture<TestApp>
 {
-    public static TheoryData<string> Pages => ["/", "/upcoming", "/bands", "/bands/3", "/venues", "/stats", "/concerts/new", "/concerts/12/edit"];
+    public static TheoryData<string> Pages => ["/", "/upcoming", "/bands", "/bands/3", "/venues", "/gallery", "/stats", "/concerts/new", "/concerts/12/edit"];
 
     [Theory]
     [MemberData(nameof(Pages))]
@@ -42,6 +42,7 @@ public class PageTests(TestApp app) : IClassFixture<TestApp>
     [InlineData("/bands", "/bands")]
     [InlineData("/bands/3", "/bands")]
     [InlineData("/venues", "/venues")]
+    [InlineData("/gallery", "/gallery")]
     [InlineData("/stats", "/stats")]
     public async Task The_menu_marks_the_page_you_are_on(string path, string marked)
     {

@@ -98,7 +98,7 @@
     font-size: min(20cqw, calc(var(--fit) * 1cqw / var(--n)));
 }
 
-/* where the name stands beside the cover, and on covers too small to read (the strip's, the spines), it's the photo
+/* where the name stands beside the cover, and on covers too small to read (the strip's), it's the photo
    alone; a logo stays, as on a poster */
 .card-poster .gig-cover:not(.is-type, .has-logo) .gig-cover-foot,
 .card-poster .has-logo .gig-cover-date {
@@ -110,17 +110,6 @@
     .gig-cover-date {
         display: none;
     }
-}
-
-.card-line {
-    margin-top: 3px;
-    font-size: 14px;
-    line-height: 1.35;
-    color: var(--ink-2);
-}
-
-.card-line + .card-line {
-    color: var(--ink-3);
 }
 
 .band-logo.is-dark {
@@ -240,25 +229,6 @@
     line-height: 0.9;
     color: var(--accent);
     font-variant-numeric: tabular-nums;
-}
-
-.scene-name:has(.band-logo) {
-    overflow: visible;
-    line-height: 0;
-}
-
-.scene-name .band-logo {
-    width: auto;
-    max-width: min(60%, 240px);
-    height: auto;
-    max-height: 78px;
-    object-fit: contain;
-    margin-bottom: 8px;
-    filter: drop-shadow(0 1px 8px rgba(0, 0, 0, 0.7));
-}
-
-.scene-name .band-logo.is-dark {
-    filter: brightness(0) invert(1);
 }
 
 /* ---------- the popup: a concert ticket ---------- */
@@ -1245,6 +1215,23 @@
     display: none;
 }
 
+.ask-hint {
+    max-width: 62ch;
+    margin: 14px 0 0;
+    color: var(--ink-2);
+}
+
+.ask-hint em {
+    color: var(--ink);
+    font-style: normal;
+}
+
+/* once there's an answer, the hint has done its job; while a band is being picked, it's in the way */
+.ask-hint:has(+ .ask-found:not(.hidden)),
+.ask-line:has(.suggest:not(.hidden)) ~ .ask-hint {
+    display: none;
+}
+
 .ask-found {
     margin-top: 26px;
 }
@@ -1434,7 +1421,9 @@
 .fill.is-year-only .not-year-only,
 .fill:not(.is-year-only) .only-year-only,
 .fill.is-ahead .only-past,
-.fill:not(.has-days) .only-days {
+.fill:not(.has-days) .only-days,
+.fill:not(.is-short) .only-short,
+.fill.is-short :is(.fill-kind, .fill-lineup, .fill-notes, .fill-extras, .fill-event, .fill-with, .fill-price) {
     display: none;
 }
 
@@ -1535,6 +1524,20 @@
     margin: -14px 0 -10px;
     font-size: 14px;
     color: var(--ink-2);
+}
+
+/* who's with them and the tour, in the short ticket: their boxes are under More details */
+.fill .fill-brief {
+    margin: -14px 0 -10px;
+    font-size: 17px;
+}
+
+.fill .fill-brief:empty {
+    display: none;
+}
+
+.fill .fill-brief + .fill-from:not(.hidden) {
+    margin-top: -12px;
 }
 
 .fill-print {
@@ -1813,6 +1816,18 @@
 
 .add-link:hover {
     color: var(--accent);
+}
+
+[data-more-details] {
+    justify-self: start;
+    text-align: left;
+}
+
+[data-more-details] small {
+    display: block;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--ink-2);
 }
 
 .combo {
@@ -2291,6 +2306,26 @@ a.card {
     width: min(620px, 100%);
 }
 
+/* the Want to see list */
+.want-heart {
+    width: 17px;
+    height: 17px;
+    margin-right: 8px;
+    vertical-align: -3px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+
+.want-button[aria-pressed="true"] {
+    border-color: var(--accent);
+}
+
+:is(.want-button[aria-pressed="true"], .want-note) .want-heart {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+
 .band-page .person-figures dd {
     color: var(--ink);
 }
@@ -2593,7 +2628,7 @@ a.card {
 }
 
 /* a pick stuck in the map, with how many concerts you saw there */
-.venue-pin {
+.leaflet-marker-icon.venue-pin { /* Leaflet's own display: block would squash the pick, and lift its tip off the place */
     display: grid;
     filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6));
 }
@@ -2611,6 +2646,30 @@ a.card {
     color: var(--accent-ink);
     -webkit-mask: var(--pick) center / 100% 100% no-repeat;
     mask: var(--pick) center / 100% 100% no-repeat;
+}
+
+/* several venues too close to tell apart from here: a second pick behind the first */
+.venue-pin.is-group > span,
+.venue-pin.is-group::before {
+    grid-area: 1 / 1;
+}
+
+.venue-pin.is-group::before {
+    content: "";
+    background: color-mix(in srgb, var(--accent) 62%, #000);
+    -webkit-mask: var(--pick) center / 100% 100% no-repeat;
+    mask: var(--pick) center / 100% 100% no-repeat;
+    transform: translate(8px, -5px) rotate(16deg);
+}
+
+.venue-unplaced {
+    margin: -6px 0 14px 10px;
+    font-size: 15px;
+    color: var(--ink-3);
+}
+
+.venue-unplaced .link {
+    margin-left: 10px;
 }
 
 .venue-pin.is-on span {
@@ -2772,9 +2831,6 @@ a.card {
     }
     .pictures-now {
         max-width: 220px;
-    }
-    .card-more {
-        display: none;
     }
 }
 

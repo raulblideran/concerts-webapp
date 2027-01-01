@@ -1,8 +1,10 @@
 // Editing, on every page that lists concerts: the Add button, and Edit and Delete in a concert's popup. The page has
-// window.App { list?, reload(), getAll() }. Needs auth.js, gigs.js, concert-popup.js and concert-form.js.
+// window.App { list?, reload(), getAll(), add? }; add: { label, run }, a page's own Add button in place of the concert's.
+// Needs auth.js, gigs.js, concert-popup.js and concert-form.js.
 
 (function () {
     const { api, dialog, esc } = Auth;
+    const NEW_URL = document.body.dataset.list === "upcoming" ? "/concerts/new?upcoming" : "/concerts/new";
 
     // The page's own rows are fresh again: show the concert as it is now, or say where it went
     async function afterSave(saved, message) {
@@ -19,13 +21,14 @@
         UI.showSuccess(message);
     }
 
-    // the form in a dialog: a concert to edit, or null to add one
-    function openForm(row) {
+    // the form in a dialog: a concert to edit, or null to add one. band: one that's coming up, with them on it
+    function openForm(row, { band = null } = {}) {
         const d = dialog(row ? `Edit ${esc(row.title)}` : "Add a concert", "", { wide: true });
         const form = ConcertForm.mount(d.body, row, {
             all: App.getAll(),
-            list: App.list,
-            pageLink: row ? Gigs.editUrl(row.id) : App.list === "upcoming" ? "/concerts/new?upcoming" : "/concerts/new",
+            list: band ? "upcoming" : App.list,
+            band,
+            pageLink: row ? Gigs.editUrl(row.id) : band ? `/concerts/new?upcoming&band=${encodeURIComponent(band)}` : NEW_URL,
             onCancel: () => d.requestClose(),
             async onSaved(saved, isNew) {
                 d.close();
@@ -46,7 +49,7 @@
     async function remove(row) {
         const sure = await Auth.confirm({
             title: `Delete ${row.title}?`,
-            message: `${Gigs.whenText(row)} goes for good, with its ratings, notes and poster. This can't be undone.`,
+            message: `${Gigs.whenText(row)} goes for good, with its ratings, notes${row.photoCount ? `, poster and your ${UI.plural(row.photoCount, "photo")} of it` : " and poster"}. This can't be undone.`,
             confirmLabel: "Delete",
             danger: true,
         });
@@ -65,11 +68,14 @@
         const controls = document.getElementById("adminControls");
         if (controls) {
             controls.innerHTML = "";
-            if (e.detail.canEdit) {
+            if (e.detail.canEdit && window.App?.add) {
+                controls.innerHTML = `<button type="button" class="btn btn-primary">${esc(App.add.label)}</button>`;
+                controls.firstElementChild.onclick = App.add.run;
+            } else if (e.detail.canEdit) {
                 controls.innerHTML = `
                     <span class="split">
-                        <a href="/concerts/new" class="btn btn-primary" data-add>Add a concert</a>
-                        <a href="/concerts/new" class="btn btn-primary split-end" title="Add a concert on its own page" aria-label="Add a concert on its own page">↗</a>
+                        <a href="${NEW_URL}" class="btn btn-primary" data-add>Add a concert</a>
+                        <a href="${NEW_URL}" class="btn btn-primary split-end" title="Add a concert on its own page" aria-label="Add a concert on its own page">↗</a>
                     </span>`;
                 formLink(controls.querySelector("[data-add]"), null);
             } else if (Auth.mustEnrolMfa()) {

@@ -161,6 +161,9 @@ namespace Concerts.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Kept")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("LogoUpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -181,6 +184,9 @@ namespace Concerts.Api.Data.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("WantToSee")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Website")
                         .HasMaxLength(500)
@@ -390,6 +396,55 @@ namespace Concerts.Api.Data.Migrations
                     b.ToTable("Festivals");
                 });
 
+            modelBuilder.Entity("Concerts.Api.Data.Photo", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ActId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ConcertId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("TakenAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActId");
+
+                    b.HasIndex("ConcertId");
+
+                    b.HasIndex("Hash")
+                        .IsUnique();
+
+                    b.ToTable("Photos");
+                });
+
             modelBuilder.Entity("Concerts.Api.Data.Tour", b =>
                 {
                     b.Property<int>("Id")
@@ -452,6 +507,9 @@ namespace Concerts.Api.Data.Migrations
 
                     b.Property<double?>("Longitude")
                         .HasColumnType("REAL");
+
+                    b.Property<DateTime?>("LookedUpAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -705,6 +763,24 @@ namespace Concerts.Api.Data.Migrations
                     b.Navigation("Tour");
                 });
 
+            modelBuilder.Entity("Concerts.Api.Data.Photo", b =>
+                {
+                    b.HasOne("Concerts.Api.Data.Act", "Act")
+                        .WithMany()
+                        .HasForeignKey("ActId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Concerts.Api.Data.Concert", "Concert")
+                        .WithMany("Photos")
+                        .HasForeignKey("ConcertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Act");
+
+                    b.Navigation("Concert");
+                });
+
             modelBuilder.Entity("Concerts.Api.Data.Tour", b =>
                 {
                     b.HasOne("Concerts.Api.Data.Band", "Band")
@@ -774,6 +850,8 @@ namespace Concerts.Api.Data.Migrations
             modelBuilder.Entity("Concerts.Api.Data.Concert", b =>
                 {
                     b.Navigation("Acts");
+
+                    b.Navigation("Photos");
                 });
 
             modelBuilder.Entity("Concerts.Api.Data.Festival", b =>

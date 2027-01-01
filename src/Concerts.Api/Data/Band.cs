@@ -1,8 +1,8 @@
 namespace Concerts.Api.Data;
 
 /// <summary>
-/// A band or artist. It's on the site because a concert has it: ConcertWriter finds or creates it, and removes it
-/// when no concert is left. Its details are looked up (BandMetadataService) and can be edited.
+/// A band or artist. It's on the site because a concert has it (ConcertWriter finds or creates it, and removes it when
+/// no concert is left) or because you added it by itself (<see cref="Kept"/>). Its details are looked up (BandMetadataService) and can be edited.
 /// </summary>
 public class Band : ITimestamped
 {
@@ -25,6 +25,12 @@ public class Band : ITimestamped
 
     /// <summary>When it was last looked up; null means not yet (or nobody answered), so it's tried again.</summary>
     public DateTime? SyncedAt { get; set; }
+
+    /// <summary>Added by itself, or marked Want to see: it stays with no concert, until it's removed by hand.</summary>
+    public bool Kept { get; set; }
+
+    /// <summary>On the Want to see list. Adding a concert of theirs that's still to come takes it off again.</summary>
+    public bool WantToSee { get; set; }
 
     public List<Act> Acts { get; set; } = [];
 

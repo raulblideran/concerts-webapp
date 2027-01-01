@@ -3,7 +3,6 @@
 // Needs ui.js, gigs.js and concert-popup.js.
 //
 //   Stage.render(container, rows, { sort, onOpen })   draws it, or updates it in place
-//   Stage.groupOf(sort)   row => its year, letter, score or price, whichever that sort goes by
 //   Stage.select(id)      brings a concert on (the popup's previous/next)
 //   Stage.reset()         forgets the current one, so the next render starts at the first
 //   Stage.current()       the concert on it
@@ -366,7 +365,6 @@
 
     window.Stage = {
         render,
-        groupOf: (sort) => GROUPS[sort],
         reset: () => (currentId = null),
         select: (id) => {
             const row = rows.find((r) => r.id === id);

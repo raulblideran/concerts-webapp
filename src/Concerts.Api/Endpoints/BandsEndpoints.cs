@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Concerts.Api.Endpoints;
 
-/// <summary>Bands and venues: added by saving a concert, and changed here.</summary>
+/// <summary>Bands and venues: added by saving a concert, and changed here. A band can also be added by itself.</summary>
 public static class BandsEndpoints
 {
     private const int MaxPictureBytes = 5 * 1024 * 1024;
@@ -32,6 +32,37 @@ public static class BandsEndpoints
         });
 
         var write = bands.MapGroup("").RequireAuthorization(Policies.Editor);
+
+        // A band with no concert. One that's already here is kept instead of being added twice.
+        write.MapPost("/", async (BandAddRequest req, ConcertsDbContext db, BandLookupSignal lookups, CancellationToken ct) =>
+        {
+            var errors = new BandRequest(req.Name, null, null, null, null, null).Validate();
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+            var name = req.Name!.Trim();
+            var b = (await db.Bands.ToListAsync(ct)).FirstOrDefault(x => Names.Same(x.Name, name));
+            var added = b is null;
+            if (b is null) db.Bands.Add(b = new Band { Name = name });
+            b.Kept = true;
+            if (req.WantToSee) b.WantToSee = true;
+            await db.SaveChangesAsync(ct);
+            if (b.SyncedAt is null) lookups.Wake();
+            return added ? Results.Created($"/api/bands/{b.Id}", BandDto.From(b)) : Results.Ok(await WholeAsync(db, b));
+        });
+
+        write.MapPut("/{id:int}/want", async (int id, WantRequest req, ConcertsDbContext db, CancellationToken ct) =>
+        {
+            if (await db.Bands.FirstOrDefaultAsync(x => x.Id == id, ct) is not { } b) return Results.NotFound();
+            b.WantToSee = req.Want;
+            if (req.Want) b.Kept = true; // so it's still here if its last concert is deleted
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(await WholeAsync(db, b));
+        });
+
+        write.MapDelete("/{id:int}", async (int id, ConcertsDbContext db, CancellationToken ct) =>
+        {
+            if (await db.Acts.AnyAsync(a => a.BandId == id, ct)) return Results.Problem("They're on a concert, so they can't be removed.", statusCode: 409);
+            return await db.Bands.Where(b => b.Id == id).ExecuteDeleteAsync(ct) == 0 ? Results.NotFound() : Results.NoContent();
+        });
 
         write.MapPut("/{id:int}", async (int id, BandRequest req, ConcertsDbContext db, CancellationToken ct) =>
         {
@@ -106,13 +137,16 @@ public static class BandsEndpoints
         app.MapGet("/api/venues", async (ConcertsDbContext db) =>
             (await db.Venues.AsNoTracking().ToListAsync()).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).Select(VenueDto.From));
 
-        app.MapPut("/api/venues/{id:int}", async (int id, VenueRequest req, ConcertsDbContext db, CancellationToken ct) =>
+        app.MapPut("/api/venues/{id:int}", async (int id, VenueRequest req, ConcertsDbContext db, BandLookupSignal lookups, CancellationToken ct) =>
         {
             var error = string.IsNullOrWhiteSpace(req.Name) ? "The venue needs a name." : req.Error();
             if (error is not null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["Venue"] = [error] });
             if (await db.Venues.FirstOrDefaultAsync(x => x.Id == id, ct) is not { } v) return Results.NotFound();
+            var was = (v.Name, v.City);
             req.ApplyTo(v);
+            if (was != (v.Name, v.City)) v.LookedUpAt = null; // it may be on the map by that name
             await db.SaveChangesAsync(ct);
+            if (v is { Latitude: null, LookedUpAt: null }) lookups.Wake();
             return Results.Ok(VenueDto.From(v));
         }).RequireAuthorization(Policies.Editor);
     }

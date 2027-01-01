@@ -1,7 +1,7 @@
 // A concert's popup, on every page that lists concerts: a concert ticket. The live photo is printed across it with the
 // headliner's logo, then the date, venue and price, the special guests and the set list, and past the punched line the
-// stub with your verdict and a barcode. Adds its own markup the first time it's opened. Needs ui.js, gigs.js and
-// ticket-image.js.
+// stub with your verdict and a barcode. Adds its own markup the first time it's opened. Needs ui.js, gigs.js,
+// ticket-image.js, photo-viewer.js and photo-upload.js.
 //
 // ConcertPopup.configure({...}), by the page; all optional:
 //   rows()        the concerts previous/next step through, in order (none: no previous/next)
@@ -149,6 +149,30 @@
         return `<ol class="setlist-songs">${lines.join("")}</ol><p class="setlist-credit">Set list from <a class="link" href="${esc(set.url)}" target="_blank" rel="noopener">setlist.fm</a></p>`;
     }
 
+    // ---------- your photos ----------
+
+    const canAddPhotos = (row) => !!window.Auth?.me?.canEdit && (row.date ? row.date <= Gigs.today() : !row.upcoming);
+
+    function photosHtml(row) {
+        const n = row.photoCount ?? 0, add = canAddPhotos(row);
+        if (!n && !add) return "";
+        const links = [n > row.photos.length && `<a class="link" href="/gallery?concert=${row.id}">See all ${n}</a>`, add && `<button type="button" class="link" data-add-photos>Add photos</button>`].filter(Boolean).join("");
+        return `<section class="modal-section ticket-photos"><div class="set-head"><h3>Your photos</h3><div class="ticket-photo-links">${links}</div></div>
+            ${n ? `<div class="photo-strip">${row.photos.map((p, i) => `<button type="button" data-photo="${i}" aria-label="Photo ${i + 1} of ${n}"><img src="${Gigs.photoUrl(p, "small")}" alt="" loading="lazy" draggable="false"></button>`).join("")}</div>` : ""}</section>`;
+    }
+
+    async function openPhoto(row, index) {
+        let all = row.photos;
+        if (row.photoCount > all.length) all = await fetch(`/api/photos?concert=${row.id}`).then((r) => (r.ok ? r.json() : all), () => all); // offline: the first few
+        const others = () => (window.App?.getAll?.() ?? []).filter((c) => !c.upcoming).sort((a, b) => Gigs.sortDate(b).localeCompare(Gigs.sortDate(a)));
+        PhotoViewer.open(all, Math.max(0, all.findIndex((p) => p.id === row.photos[index].id)), { concertOf: () => row, concerts: others, onChanged: () => changed(row), onConcert: () => {} });
+    }
+    async function changed(row) {
+        await window.App?.reload?.();
+        const fresh = window.App?.getAll?.().find((r) => r.id === row.id);
+        if (fresh && current?.id === row.id) render(fresh, { keepScroll: true });
+    }
+
     // ---------- what's printed on it, and the stub ----------
 
     function printHtml(row) {
@@ -264,6 +288,7 @@
                 <div class="ticket-body">
                     ${row.notes ? `<blockquote class="modal-note">${esc(row.notes)}</blockquote>` : ""}
                     ${lineupHtml(row)}
+                    ${photosHtml(row)}
                     ${setHtml(row)}
                 </div>
             </div>
@@ -275,6 +300,8 @@
         [scroll.scrollTop, body.scrollTop] = at;
         updateNav();
         scroll.querySelector("[data-share-ticket]").onclick = () => TicketImage.open(row, leadSet(row));
+        scroll.querySelectorAll("[data-photo]").forEach((b) => (b.onclick = () => openPhoto(row, Number(b.dataset.photo))));
+        scroll.querySelector("[data-add-photos]")?.addEventListener("click", () => PhotoUpload.open({ concert: row, concerts: () => window.App?.getAll?.() ?? [row], onDone: () => changed(row) }));
         config.onOpened?.(row);
         window.Admin?.onPopupOpened(row);
         fitTicket();

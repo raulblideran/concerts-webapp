@@ -56,6 +56,7 @@ common_args() {
         --env-file "$ENV_FILE" \
         -e "ConnectionStrings__Concerts=Data Source=/data/concerts.db" \
         -e "DataProtection__KeysPath=/data/keys" \
+        -e "Photos__Path=/data/photos" \
         -w /src
 }
 

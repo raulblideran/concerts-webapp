@@ -5,8 +5,8 @@
                 try {
                     v = v || localStorage.getItem("display:{{arg}}");
                 } catch (e) {}
-                var sheet = v === "grid" || v === "table" || (!v && "{{arg}}" === "bands"), root = document.documentElement.dataset;
-                // Covers have the tall banner only where there's room: a window bigger than a 1080p screen (or a phone)
+                var sheet = "{{arg}}" === "bands" && v !== "flow" && v !== "table", root = document.documentElement.dataset;
+                // The grid has the tall banner only where there's room: a window bigger than a 1080p screen (or a phone)
                 window.tallBanner = matchMedia("(max-width: 640px), (min-width: 1921px) and (min-height: 1081px)");
                 root.layout = v === "table" ? "table" : sheet ? "sheet" : "view";
                 root.banner = root.layout === "sheet" && tallBanner.matches ? "full" : "slim";

@@ -9,7 +9,7 @@ namespace Concerts.Api;
 
 /// <summary>
 /// The og: tags a chat app reads to preview a link: the concert's for /?concert=12 and /upcoming?concert=12, a
-/// band's for /bands/3, otherwise the site's own. They fill {{meta}} in the page's head on every request, since they
+/// band's for /bands/3, a concert's photos for /gallery?concert=12, otherwise the site's own. They fill {{meta}} in the page's head on every request, since they
 /// depend on the link. Never a price, a note or who you went with.
 /// </summary>
 public static class LinkPreview
@@ -25,12 +25,18 @@ public static class LinkPreview
         {
             var times = await db.Acts.Where(a => a.BandId == id).Select(a => a.Concert).AsNoTracking().ToListAsync(ctx.RequestAborted);
             var seen = times.Count(c => !c.IsUpcoming(UkTime.Today()));
-            return Tags(band.Name, seen switch { 0 => "Seeing them soon", 1 => "Seen live once", 2 => "Seen live twice", _ => $"Seen live {seen} times" },
+            return Tags(band.Name, seen switch { 0 => times.Count > 0 ? "Seeing them soon" : band.WantToSee ? "On the list of bands to see" : "Not seen live yet", 1 => "Seen live once", 2 => "Seen live twice", _ => $"Seen live {seen} times" },
                 $"{site}/bands/{id}", Art(site, band) ?? icon, large: band.ArtUpdatedAt is not null);
         }
         if (int.TryParse(ctx.Request.Query["concert"], NumberStyles.None, CultureInfo.InvariantCulture, out var concertId)
             && await ConcertsEndpoints.Whole(db.Concerts.AsNoTrackingWithIdentityResolution()).FirstOrDefaultAsync(c => c.Id == concertId, ctx.RequestAborted) is { } c)
         {
+            if (ctx.Request.Path.StartsWithSegments("/gallery") && c.Photos.InOrder().FirstOrDefault() is { } first)
+            {
+                // a wide one, if there is one: that's the shape a chat app shows
+                var shown = c.Photos.InOrder().FirstOrDefault(p => p.Width > p.Height) ?? first;
+                return Tags($"{c.Title()}: {(c.Photos.Count == 1 ? "a photo" : $"{c.Photos.Count} photos")}", Line(c), $"{site}/gallery?concert={c.Id}", $"{site}/api/photos/{shown.Id}/screen?v={shown.Key[..8]}", large: true);
+            }
             var upcoming = c.IsUpcoming(UkTime.Today());
             var lead = c.Acts.OrderBy(a => a.Order).Select(a => a.Band).FirstOrDefault();
             return Tags(c.Title(), Line(c), $"{site}{(upcoming ? "/upcoming" : "/")}?concert={c.Id}", (lead is null ? null : Art(site, lead)) ?? icon, large: lead?.ArtUpdatedAt is not null);

@@ -1,7 +1,8 @@
 // The add/edit form for a concert, shared by the popup form (js/admin.js) and the full page (js/edit-page.js). It's the
 // concert's ticket, filled in: who played and how good they were, when and where, the tour or festival, the price and
-// the poster. Adding one asks who you saw first, and the night you pick from their shows fills in the rest: from
-// setlist.fm, or Ticketmaster for one that's coming up, when the site has their keys. Every field can be typed too.
+// the poster. Adding one asks who you saw first, and the night you pick from their shows on setlist.fm fills in the rest
+// (when the site has its key). For one that's coming up, a link to the event or a few words ("slipknot saturday london")
+// fill in a short ticket: band, date and venue, with everything else a click away. Every field can be typed too.
 // Needs auth.js, gigs.js and datepicker.js.
 
 (function () {
@@ -248,6 +249,7 @@
         return words.join(" ") || plain;
     };
     const same = (a, b) => nameKey(a) === nameKey(b);
+    const IS_LINK = /^https?:\/\/\S+$/i;
 
     // ---------- the poster, and the tour's or festival's logo ----------
 
@@ -446,6 +448,7 @@
         if (room && needs > room) input.style.fontSize = `${Math.max(least, Math.floor(parseFloat(getComputedStyle(input).fontSize) * (room / needs) * 0.98))}px`;
     }
 
+    const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const icon = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${path}" /></svg>`;
 
     // ---------- the form ----------
@@ -456,12 +459,13 @@
      *   row        the concert to edit, or null to add one
      *   all        every concert: the bands, venues, tours and people it suggests
      *   list       "upcoming" when a new one is being added from the Upcoming page
+     *   band       optional, a new one's headliner: straight to the ticket, with them on it
      *   onSaved(saved, isNew), onCancel()
      *   pageLink   optional href shown as "Open as page"
      * Returns { isDirty, markClean }.
      */
-    function mount(container, row, { all = [], list = "seen", onSaved, onCancel, pageLink } = {}) {
-        const isNew = !row, ahead = list === "upcoming";
+    function mount(container, row, { all = [], list = "seen", band: startWith = null, onSaved, onCancel, pageLink } = {}) {
+        const isNew = !row, ahead = row ? row.upcoming : list === "upcoming";
         const uid = Math.random().toString(36).slice(2, 8);
         // Field: a label tied to the first control in html (by name)
         const f = (label, html, { cls = "", after = "" } = {}) => {
@@ -491,11 +495,12 @@
             <section class="ask hidden" data-ask>
                 <label class="ask-question" for="ask-${uid}" data-ask-question></label>
                 <div class="ask-line">
-                    <input class="ask-band" id="ask-${uid}" data-ask-band maxlength="200" placeholder="Band or artist" enterkeyhint="search">
+                    <input class="ask-band" id="ask-${uid}" data-ask-band maxlength="2000" placeholder="Band or artist" enterkeyhint="search">
                     <button type="button" class="btn btn-primary" data-ask-go>Find</button>
                 </div>
+                <p class="ask-hint hidden" data-ask-hint>Add the day and the place if you know them, like <em>Slipknot Saturday 3 July Wembley Stadium</em>, or paste a link to the event.</p>
                 <div class="ask-found hidden" data-ask-found>
-                    <div class="ask-narrow">
+                    <div class="ask-narrow" data-ask-narrow>
                         ${home ? `<div class="ask-places" role="group" aria-label="Where"><button type="button" data-place="${esc(home.code)}" aria-pressed="true">${esc(home.name)}</button><button type="button" data-place="" aria-pressed="false">Everywhere</button></div>` : ""}
                         <input class="input" data-ask-year type="number" min="1950" max="2200" placeholder="Any year" aria-label="Year">
                         <input class="input" data-ask-city maxlength="100" placeholder="Any city" aria-label="City">
@@ -515,12 +520,13 @@
                         </fieldset>
                         <div class="ticket-bill"><p class="modal-title" data-mark></p><p class="modal-tour" data-tour-mark></p></div>
                     </div>
+                    <p class="fill-brief only-short" data-brief></p>
                     <p class="fill-from hidden" data-from role="status"></p>
 
                     <div class="fill-print">
                         <div class="fill-when">
-                            ${f("Date", `<input name="date" data-date class="input" value="${v(row?.date)}">`, { cls: "not-year-only" })}
-                            ${f("Last day", `<input name="endDate" data-date class="input" value="${v(row?.endDate)}">`, { cls: "only-festival not-year-only" })}
+                            ${f("Date", `<input name="date" data-date="${ahead ? "ahead" : ""}" class="input" value="${v(row?.date)}">`, { cls: "not-year-only", after: `<p class="fill-small" data-date-line></p>` })}
+                            ${f("Last day", `<input name="endDate" data-date="${ahead ? "ahead" : ""}" class="input" value="${v(row?.endDate)}">`, { cls: "only-festival not-year-only" })}
                             ${f("Year", input("year", row && !row.date ? row.year : "", `type="number" min="1950" max="2200" placeholder="2019"`), { cls: "only-year-only" })}
                             <button type="button" class="link fill-small" data-year-only></button>
                         </div>
@@ -538,6 +544,7 @@
                         ${f("Tour", input("tour", row?.tour?.name, `maxlength="300" placeholder="If it had a name"`), { cls: "fill-event only-concert", after: `<p class="fill-small hidden" data-tour-hint role="status"></p>` })}
                         ${f("Festival", input("festival", row?.festival?.name, `maxlength="300" placeholder="Download, Mad Cool, Electric Castle…"`), { cls: "fill-event only-festival" })}
                     </div>
+                    <button type="button" class="add-link only-short" data-more-details>${icon("M10 4v12M4 10h12")}<span>More details<small>Line-up, tour, price, who you're going with</small></span></button>
 
                     <fieldset class="fill-lineup">
                         <legend class="fill-head" data-lineup-legend></legend>
@@ -580,13 +587,14 @@
 
                 <aside class="fill-stub">
                     <div class="fill-stub-in">
+                        <p class="stub-waiting hidden" data-wait></p>
                         <div class="fill-night only-past">
                             <label class="label" for="cf-${uid}-rating" data-night></label>
                             <span class="night-figure"><input name="rating" id="cf-${uid}-rating" class="input" type="number" min="0" max="11" step="0.5" value="${v(row?.rating)}" placeholder="?"><small>/10</small></span>
                             <span class="picks" data-night-picks></span>
                         </div>
-                        <div><span class="label">${ahead ? "Going with" : "Who with"}</span><div data-companions data-label="Add who you went with"></div></div>
-                        ${f("Ticket price", `<div class="price-ask"><input name="ticketPrice" type="number" min="0" step="0.01" class="input" value="${v(row?.ticketPrice)}" placeholder="0.00"><select name="currency" class="input" aria-label="Currency">${[...new Set([currency, ...CURRENCIES])].map((c) => `<option ${c === currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>`)}
+                        <div class="fill-with"><span class="label">${ahead ? "Going with" : "Who with"}</span><div data-companions data-label="Add who you went with"></div></div>
+                        ${f("Ticket price", `<div class="price-ask"><input name="ticketPrice" type="number" min="0" step="0.01" class="input" value="${v(row?.ticketPrice)}" placeholder="0.00"><select name="currency" class="input" aria-label="Currency">${[...new Set([currency, ...CURRENCIES])].map((c) => `<option ${c === currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>`, { cls: "fill-price" })}
                         <div class="fill-actions">
                             <button type="submit" class="btn btn-primary">${isNew ? "Add concert" : "Save changes"}</button>
                             <button type="button" data-cancel class="btn">Cancel</button>
@@ -639,7 +647,15 @@
         const leadAct = () => named().find((a) => a.role === "Headliner") ?? named()[0];
         const knownBand = (name) => bands.find((b) => same(b.name, name));
         const bandItems = (q) => matching(bands, q, (b) => b.name).map((b) => ({ label: b.name, image: b.photoUrl ?? "", band: b }));
-        const moreBands = async (q) => (await api("GET", `/api/lookup/bands?q=${encodeURIComponent(q)}`)).map((b) => ({ label: b.name, image: b.thumbUrl ?? "", thumb: b.thumbUrl }));
+        // the bands added by themselves, with no concert yet (js/bands.js)
+        if (isNew || ahead)
+            api("GET", "/api/bands").then((list) => {
+                bands.push(...list.filter((b) => !bands.some((x) => x.id === b.id)));
+                bands.sort((a, b) => a.name.localeCompare(b.name));
+                drawn = {};
+                redrawTicket();
+            }, () => {}); // only suggestions: the form works without them
+        const moreBands = async (q) => IS_LINK.test(q) ? [] : (await api("GET", `/api/lookup/bands?q=${encodeURIComponent(q)}`)).map((b) => ({ label: b.name, image: b.thumbUrl ?? "", thumb: b.thumbUrl }));
 
         function addAct(a = {}, { focus = false } = {}) {
             const li = document.createElement("li");
@@ -845,6 +861,14 @@
             if (leadAct()?.photo !== drawn.stand) poster.standIn((drawn.stand = leadAct()?.photo));
         }
 
+        // A new one that's coming up starts as the band, the day and the place: the rest is a click away
+        let short = false;
+        d.$("[data-more-details]").onclick = () => {
+            short = false;
+            refreshShape();
+            actRows.querySelector('[data-a="band"]').focus({ preventScroll: true });
+        };
+
         let shape = "", eventShown = eventNow()?.id;
         function refreshShape() {
             const festival = isFestival(), days = festivalDays();
@@ -852,6 +876,14 @@
             form.classList.toggle("is-year-only", yearOnly);
             form.classList.toggle("is-ahead", !isPast()); // nothing to rate yet
             form.classList.toggle("has-days", days.length > 0);
+            form.classList.toggle("is-short", short);
+            const date = yearOnly ? null : day("date");
+            d.$("[data-date-line]").textContent = date ? Gigs.weekday(date) : "";
+            const waiting = date && !isPast() ? Gigs.countdown({ date, endDate: day("endDate") }) : null;
+            d.$("[data-wait]").classList.toggle("hidden", !waiting);
+            d.$("[data-wait]").innerHTML = waiting ? `<span class="stub-waiting-time">${esc(waiting[0])}</span>${waiting[1] ? `<span class="stub-waiting-since">${esc(waiting[1])}</span>` : ""}` : "";
+            const guests = named().filter((a) => a !== leadAct()).map((a) => a.name);
+            d.$("[data-brief]").textContent = [!festival && text(form.tour.value), guests.length && `with ${Gigs.listText(guests)}`].filter(Boolean).join(", ").replace(/^w/, "W");
             d.$("[data-year-only]").textContent = yearOnly ? "I know the date" : "Only know the year?";
             d.$("[data-lineup-legend]").textContent = festival ? (isPast() ? "Who you saw" : "Who's playing") : "Line-up";
             d.$("[data-add-act] span").textContent = festival ? "Add a band" : "Add an opener";
@@ -887,7 +919,10 @@
             if (known || !name) fields.classList.add("hidden");
             const typing = !fields.classList.contains("hidden");
             const address = Gigs.address(known ?? Object.fromEntries(venueFields.map((k) => [k, form[k].value.trim()])));
-            line.innerHTML = !name || typing ? ""
+            const city = form.city.value.trim();
+            form.venue.placeholder = city && !name ? `Which venue in ${city}?` : ahead ? "Where is it?" : "Where was it?";
+            line.innerHTML = !name && city && isNew && ahead ? `In ${esc(city)}. Not sure where yet? Leave it empty.`
+                : !name || typing ? ""
                 : known ? esc(address || "No address yet. You can add it on the Venues page.")
                 : `${address ? `${esc(address)} ` : ""}<button type="button" class="link" data-look>${address ? "Not that one?" : "Look up the address"}</button> <button type="button" class="link" data-type>${address ? "Change it" : "Type it in"}</button>`;
             line.querySelector("[data-look]")?.addEventListener("click", () => lookUpVenue());
@@ -898,6 +933,7 @@
             });
         }
         function useVenue(x) {
+            lookedFor = x.name;
             venue = { id: x.id ?? null, name: x.name, place: x.id ? {} : Object.fromEntries(PLACE.map((k) => [k, x[k] ?? null])) };
             form.venue.value = x.name;
             for (const k of venueFields) form[k].value = x[k] ?? "";
@@ -912,10 +948,22 @@
             showVenue();
         });
         combo(form.venue, {
-            own: (q) => matching(venues, q, (x) => x.name).map((x) => ({ label: x.name, hint: x.city ?? "", venue: x })),
+            own(q) {
+                const city = form.city.value.trim();
+                const found = matching(venues, q, (x) => x.name);
+                return (q || !city ? found : found.filter((x) => same(x.city ?? "", city))).map((x) => ({ label: x.name, hint: x.city ?? "", venue: x }));
+            },
             onPick: (item) => useVenue(item.venue),
         });
         form.venue.addEventListener("entered", () => !venue.id && lookUpVenue());
+        // its address comes by itself once the box is left, asked for once a name
+        let lookedFor = "", looking = Promise.resolve();
+        form.venue.addEventListener("blur", () => {
+            const name = form.venue.value.trim();
+            if (name.length < 3 || venue.id || venue.place.osmId || venueFields.some((k) => k !== "city" && form[k].value.trim()) || same(name, lookedFor)) return;
+            lookedFor = name;
+            looking = lookUpVenue({ quietly: true });
+        });
 
         // OpenStreetMap, only when asked: it doesn't allow a search on every key
         // quietly: only an exact match is used by itself. settled: there's an address already, so don't ask which it is
@@ -931,8 +979,9 @@
                 const found = await api("GET", `/api/lookup/venues?q=${encodeURIComponent([name, name.toLowerCase().includes(city.toLowerCase()) ? "" : city].filter(Boolean).join(", "))}`);
                 if (!mine()) return box.classList.add("hidden");
                 // the show's own venue, found by its name: no need to ask
-                const exact = quietly && found.filter((x) => same(x.name, name) && (!city || same(x.city, city)));
-                if (exact?.length === 1) return useVenue(exact[0]);
+                const exact = quietly ? found.filter((x) => same(x.name, name) && (!city || same(x.city ?? "", city))) : [];
+                // the map can have a place twice (the building, and who runs it), the likelier one first
+                if (exact.length && exact.every((x) => same(x.city ?? "", exact[0].city ?? ""))) return useVenue(exact[0]);
                 if (quietly && (settled || !found.length)) return box.classList.add("hidden");
                 box.innerHTML = found.length
                     ? `<p class="fill-small">Which of these is it?</p><ul class="pick-list">${found.slice(0, 5).map((x, i) => `<li><button type="button" data-i="${i}"><strong>${esc(x.name)}</strong><span>${esc([Gigs.address(x), x.capacity ? `holds ${x.capacity.toLocaleString("en-GB")}` : ""].filter(Boolean).join(", "))}</span></button></li>`).join("")}</ul>`
@@ -943,7 +992,8 @@
             }
         }
         function venueValue() {
-            const name = form.venue.value.trim();
+            const city = form.city.value.trim();
+            const name = form.venue.value.trim() || (isNew && ahead ? city : ""); // somewhere in London: that's London, until it's known
             if (!name) return null;
             if (venue.id) return { id: venue.id };
             return { id: null, name, ...Object.fromEntries(venueFields.map((k) => [k, text(form[k].value)])), ...Object.fromEntries(PLACE.map((k) => [k, venue.place[k] ?? null])) };
@@ -984,29 +1034,29 @@
         const askYear = d.$("[data-ask-year]"), askCity = d.$("[data-ask-city]");
         let shows = [], similar = [], typedName = null, asked = 0, place = home?.code ?? "", askThumb = null;
         const askLead = () => (askBand.value.trim() ? { name: askBand.value.trim(), photo: askThumb && same(askThumb.for, askBand.value) ? askThumb.url : null } : null);
-        // what's been played is on setlist.fm, and what's coming up on Ticketmaster; each needs the site to have its key
-        const PLAYED = { name: "setlist.fm", site: "https://www.setlist.fm/", path: "shows", more: "Show earlier ones", on: false };
-        const COMING = { name: "Ticketmaster", site: "https://www.ticketmaster.co.uk/", path: "upcoming", on: false };
-        const sourceNow = () => (isPast() ? PLAYED : COMING);
-        let source = sourceNow();
+        // what's been played is looked up on setlist.fm, which needs the site to have its key. What's coming up is read
+        // from a link or from what's typed
+        let setlistFm = false, coming = !isPast();
         function showFind() {
-            const el = d.$("[data-find]"), from = sourceNow();
-            el.textContent = isNew ? `Look for the night on ${from.name}` : `Fill it in from ${from.name}`;
-            el.classList.toggle("hidden", !from.on || !d.$("[data-from]").classList.contains("hidden"));
+            const el = d.$("[data-find]"), past = isPast();
+            el.textContent = !past ? "Fill it in from a link" : isNew ? "Look for the night on setlist.fm" : "Fill it in from setlist.fm";
+            el.classList.toggle("hidden", (past && !setlistFm) || !d.$("[data-from]").classList.contains("hidden"));
         }
-        Promise.all([Gigs.setlistsOn(), Gigs.comingUpOn()]).then(([played, coming]) => {
-            PLAYED.on = played;
-            COMING.on = coming;
+        Gigs.setlistsOn().then((on) => {
+            setlistFm = on;
             showFind();
             if (ask.classList.contains("hidden")) return;
-            if (source === PLAYED && !played) byHand();
+            if (!coming && !on) byHand();
             else askFirst();
         });
 
         function showAsk(on) {
             if (on) {
-                source = sourceNow();
-                d.$("[data-ask-question]").textContent = source === PLAYED ? "Who did you see?" : "Who are you going to see?";
+                coming = !isPast();
+                d.$("[data-ask-question]").textContent = !coming ? "Who did you see?" : isNew ? "Who are you going to see?" : "Paste a link to the event";
+                d.$("[data-ask-hint]").classList.toggle("hidden", !coming || !isNew);
+                d.$("[data-ask-narrow]").classList.toggle("hidden", coming);
+                askBand.placeholder = coming ? (isNew ? "Who, when and where" : "https://") : "Band or artist";
             }
             ask.classList.toggle("hidden", !on);
             form.classList.toggle("hidden", on);
@@ -1020,9 +1070,10 @@
             d.$("[data-by-hand]").textContent = button;
         };
         function askFirst() {
-            d.$("[data-ask-go]").textContent = source.on ? "Find" : "Next";
+            d.$("[data-ask-go]").textContent = coming ? "Next" : "Find";
             if (!isNew) askWhy("", "Back to the form");
-            else if (source.on) askWhy("Next, you pick the night from their shows, or", "fill it in yourself");
+            else if (coming) askWhy("Or", "fill it in yourself");
+            else if (setlistFm) askWhy("Next, you pick the night from their shows, or", "fill it in yourself");
             else askWhy("", "Fill it in yourself");
         }
 
@@ -1035,17 +1086,20 @@
             },
         });
         askBand.addEventListener("input", () => {
-            fit(askBand, 20);
+            if (!IS_LINK.test(askBand.value)) fit(askBand, 20);
             asked++; // somebody else, then: the last one's shows go, and so does an answer still on its way
             d.$("[data-ask-found]").classList.add("hidden");
             askFirst();
         });
         askBand.addEventListener("entered", () => askBand.value.trim() && chosenBand());
+        // a link says it all: no need for the button
+        askBand.addEventListener("paste", () => setTimeout(() => IS_LINK.test(askBand.value.trim()) && chosenBand()));
         d.$("[data-ask-go]").onclick = () => (askBand.value.trim() ? chosenBand() : askBand.focus());
         // the list of bands closes when the box is left, and what's under it moves up: not before the click has landed
         ask.addEventListener("mousedown", (e) => e.target.closest("button") && e.preventDefault());
         async function chosenBand(insteadOf = null) {
             const name = askBand.value.trim();
+            if (coming || IS_LINK.test(name)) return readComing(name);
             typedName = insteadOf;
             askBand.blur();
             redrawTicket();
@@ -1055,7 +1109,7 @@
                     askThumb = { for: name, url: hit.thumb };
                     redrawTicket();
                 });
-            if (!source.on) return byHand();
+            if (!setlistFm) return byHand();
             similar = [];
             askYear.value = askCity.value = "";
             setPlace(home?.code ?? "");
@@ -1087,11 +1141,10 @@
             if (askYear.value) params.set("year", askYear.value);
             if (askCity.value.trim()) params.set("city", askCity.value.trim());
             try {
-                const found = await api("GET", `/api/lookup/${source.path}?${params}`);
+                const found = await api("GET", `/api/lookup/shows?${params}`);
                 if (mine !== asked) return;
                 shows = page === 1 ? found?.shows ?? [] : [...shows, ...found.shows];
                 similar = unique([...similar, ...(found?.similar ?? [])]);
-                for (const s of shows) s.from ??= source;
                 if (!shows.length && place && !askYear.value && !askCity.value) {
                     setPlace(""); // nothing there: everywhere, then
                     return findShows();
@@ -1113,11 +1166,11 @@
             if (!shows.length) return drawNothing();
             const today = Gigs.today();
             let year = null;
-            results.innerHTML = `${typedName ? `<p>${source.name} has “${esc(typedName)}” as this:</p>` : ""}<ul class="show-list">${shows.map((s, i) => {
+            results.innerHTML = `${typedName ? `<p>setlist.fm has “${esc(typedName)}” as this:</p>` : ""}<ul class="show-list">${shows.map((s, i) => {
                 const head = s.date.slice(0, 4) !== year ? `<li class="show-year">${(year = s.date.slice(0, 4))}</li>` : "";
-                const mine = seenAlready(s), note = mine ? "In your diary" : s.festival ?? s.tour ?? (source === PLAYED && s.date >= today ? "Coming up" : "");
+                const mine = seenAlready(s), note = mine ? "In your diary" : s.festival ?? s.tour ?? (s.date >= today ? "Coming up" : "");
                 return `${head}<li><button type="button" data-i="${i}"${mine ? ' class="is-mine"' : ""}><span class="show-date">${esc(Gigs.shortDate(s.date).replace(/ \d{4}$/, ""))}</span><span class="show-where"><strong>${esc(s.venue ?? "Venue not known")}</strong> <span>${esc([s.city, place ? "" : s.country].filter(Boolean).join(", "))}</span></span><span class="show-tour">${esc(note)}</span></button></li>`;
-            }).join("")}${isNew ? OTHER_NIGHT : ""}</ul>${more ? `<button type="button" class="link" data-more>${source.more}</button>` : ""}<p class="setlist-credit">From <a class="link" href="${source.site}" target="_blank" rel="noopener">${source.name}</a></p>`;
+            }).join("")}${isNew ? OTHER_NIGHT : ""}</ul>${more ? `<button type="button" class="link" data-more>Show earlier ones</button>` : ""}<p class="setlist-credit">From <a class="link" href="https://www.setlist.fm/" target="_blank" rel="noopener">setlist.fm</a></p>`;
             results.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => useShow(shows[Number(b.dataset.i)])));
             results.querySelector("[data-fill]")?.addEventListener("click", byHand);
             results.querySelector("[data-more]")?.addEventListener("click", (e) => {
@@ -1131,7 +1184,7 @@
             const narrowed = askYear.value || askCity.value || place;
             askWhy("", isNew ? "" : "Back to the form");
             results.innerHTML = `
-                <p>${source.name} has nothing ${source === COMING ? "on sale " : ""}for ${esc(askBand.value.trim())}${narrowed ? " there or then" : source === COMING ? " right now" : ""}.${similar.length ? " Did you mean:" : narrowed ? " Try Everywhere, or another year." : ""}</p>
+                <p>setlist.fm has nothing for ${esc(askBand.value.trim())}${narrowed ? " there or then" : ""}.${similar.length ? " Did you mean:" : narrowed ? " Try Everywhere, or another year." : ""}</p>
                 ${similar.length ? `<ul class="ask-similar">${similar.map((name) => `<li><button type="button" class="link" data-similar="${esc(name)}">${esc(name)}</button></li>`).join("")}</ul>` : ""}
                 ${isNew ? `<ul class="show-list">${OTHER_NIGHT.replace("My night isn't here", "Add it anyway")}</ul>` : ""}`;
             results.querySelector("[data-fill]")?.addEventListener("click", byHand);
@@ -1141,9 +1194,90 @@
             }));
         }
 
+        // ---------- "Who are you going to see?": a link, or a few words (the server reads both: ComingShows.cs) ----------
+
+        async function readComing(typed) {
+            const mine = ++asked;
+            askBand.blur();
+            d.$("[data-ask-found]").classList.remove("hidden");
+            d.$("[data-ask-narrow]").classList.add("hidden");
+            results.innerHTML = `<p class="muted pulse">${IS_LINK.test(typed) ? "Reading the page…" : "Looking them up…"}</p>`;
+            let answer;
+            try {
+                answer = await api("GET", `/api/lookup/coming?q=${encodeURIComponent(typed)}`);
+            } catch (e) {
+                if (mine === asked) results.innerHTML = `<p class="status-bad">${esc(e.message)}</p>`;
+                return;
+            }
+            if (mine !== asked) return;
+            const found = answer.shows;
+            if (found.length === 1) return useComing(found[0], answer);
+            if (!found.length) {
+                results.innerHTML = `<p>${esc(answer.note)}</p>`;
+                askBand.select();
+                return askBand.focus();
+            }
+            results.innerHTML = `<p>There ${found.length > 1 ? "are" : "is"} ${found.length} shows on that page. Which one is yours?</p><ul class="show-list">${found.map((s, i) =>
+                `<li><button type="button" data-i="${i}"><span class="show-date">${esc(Gigs.shortDate(s.date))}</span><span class="show-where"><strong>${esc(s.festival ?? s.lineUp[0])}</strong> <span>${esc([s.venue?.name, s.city].filter(Boolean).join(", "))}</span></span><span class="show-tour">${esc(s.tour ?? "")}</span></button></li>`).join("")}
+                ${isNew ? OTHER_NIGHT.replace("My night isn't here", "Mine isn't here") : ""}</ul>`;
+            results.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => useComing(found[Number(b.dataset.i)], answer)));
+            results.querySelector("[data-fill]")?.addEventListener("click", () => {
+                askBand.value = "";
+                byHand();
+            });
+        }
+
+        // puts everyone of a night on the line-up, in place of whoever the last one picked brought along, unless you've
+        // said something about them
+        function clearFound() {
+            acts().filter((a) => a.found && !a.rated).forEach((a) => a.li.remove());
+            acts().filter((a) => !a.name).forEach((a) => a.li.remove());
+        }
+
+        function useComing(s, { from, note }) {
+            filled++;
+            d.error("");
+            clearFound();
+            s.lineUp.forEach((name, i) => {
+                if (!acts().some((a) => same(a.name, name))) addAct({ name: knownBand(name)?.name ?? name, role: i ? "Opener" : "Headliner", found: true, thumb: i ? null : s.thumbUrl });
+            });
+            if (isNew) setKind(s.festival ? "Festival" : "Concert");
+            // only the year: that's how it's kept until the day is known
+            yearOnly = !s.date && !!s.year && !s.month && s.weekday == null;
+            if (yearOnly) form.year.value = s.year;
+            if (s.date) setDate("date", s.date);
+            else if (isNew) form.date.value = "";
+            DatePicker.hint(form.date, { weekday: s.weekday, month: s.month, year: s.year });
+            if (s.endDate) setDate("endDate", s.endDate);
+            if (s.tour) setTour(s.tour);
+            if (s.festival) form.festival.value = festivals.find((f) => same(f, s.festival)) ?? s.festival;
+            if (s.venue) {
+                useVenue(venues.find((x) => x.id === s.venue.id) ?? knownVenue(s.venue.name, s.venue.city) ?? s.venue);
+                if (!venue.id && !venue.place.osmId) looking = lookUpVenue({ quietly: true, settled: !!s.venue.street });
+            } else if (isNew) {
+                useVenue({ name: "", city: s.city });
+                lookedFor = "";
+            }
+            short = isNew && !s.festival;
+            showAsk(false);
+            refreshShape();
+            const site = IS_LINK.test(askBand.value.trim()) ? new URL(askBand.value.trim()).hostname.replace(/^www\./, "") : "";
+            const missing = !yearOnly && !day("date") ? (s.weekday != null ? `Which ${DAY_NAMES[s.weekday]}? They're marked in the calendar.` : "When is it?") : "";
+            fromLine([note && esc(note), from === "page" && `From ${esc(site)}.${s.lineUp.length > 1 ? "" : " It doesn't list any support."}`, missing].filter(Boolean).join(" ") || "Check it, then add it.", "Start again");
+            findPhotos();
+            // on to whatever is left to say
+            if (!yearOnly && !day("date")) {
+                if (s.weekday != null || s.month) DatePicker.open(form.date);
+                else form.date.focus({ preventScroll: true });
+            } else if (!form.venue.value) form.venue.focus({ preventScroll: true });
+            else form.querySelector("[type=submit]").focus({ preventScroll: true });
+        }
+
         // the ticket, with whoever was typed already on it
         function byHand() {
-            const band = askLead();
+            const typed = askBand.value.trim();
+            const band = IS_LINK.test(typed) ? null : askLead();
+            short = isNew && ahead && coming && !!band;
             askBand.blur();
             if (band && isNew) {
                 const first = acts().find((a) => a.role === "Headliner") ?? acts()[0];
@@ -1161,8 +1295,9 @@
         }
         d.$("[data-by-hand]").onclick = byHand;
         d.$("[data-find]").onclick = () => {
-            askBand.value = leadAct()?.name ?? askBand.value;
+            askBand.value = isPast() ? leadAct()?.name ?? askBand.value : "";
             showAsk(true);
+            askFirst();
             if (!askBand.value.trim()) return;
             const date = day("date");
             askYear.value = date?.slice(0, 4) ?? form.year.value;
@@ -1175,9 +1310,9 @@
             form[name].value = `${dd}/${m}/${y}`;
             form[name].dispatchEvent(new Event("change", { bubbles: true }));
         };
-        function fromLine(words) {
+        function fromLine(words, again = "Pick another night") {
             const el = d.$("[data-from]");
-            el.innerHTML = words ? `${words} <button type="button" class="link" data-again>Pick another night</button>` : "";
+            el.innerHTML = words ? `${words} <button type="button" class="link" data-again>${again}</button>` : "";
             el.classList.toggle("hidden", !words);
             showFind();
             el.querySelector("[data-again]")?.addEventListener("click", () => showAsk(true));
@@ -1189,22 +1324,16 @@
         async function useShow(s) {
             const mine = ++filled;
             d.error("");
-            // whoever the last night picked brought along, unless you've said something about them
-            acts().filter((a) => a.found && !a.rated).forEach((a) => a.li.remove());
-            acts().filter((a) => !a.name).forEach((a) => a.li.remove());
+            clearFound();
             const inList = (name) => acts().find((a) => same(a.name, name));
             const put = (o, role) => {
                 const was = inList(o.band), act = was ?? addAct({ name: knownBand(o.band)?.name ?? o.band, role, found: true, thumb: askThumb && same(askThumb.for, o.band) ? askThumb.url : null });
                 if (o.setlistId) act.take({ musicBrainzId: o.musicBrainzId, setlistFmId: o.setlistId, setlistFmUrl: o.url });
                 return { act, added: !was };
             };
-            const coming = s.from === COMING;
-            // Ticketmaster gives everyone at once, the headliner first
-            const lead = coming ? s.lineUp.map((band, i) => put({ band }, i ? "Opener" : "Headliner").act)[0] : put(s, "Headliner").act;
+            const lead = put(s, "Headliner").act;
             yearOnly = false;
             setDate("date", s.date);
-            if (coming && isNew) setKind(s.festival ? "Festival" : "Concert");
-            if (s.endDate) setDate("endDate", s.endDate);
             form.tour.value = "";
             tourHint("");
             if (s.tour) setTour(s.tour);
@@ -1217,11 +1346,6 @@
             }
             showAsk(false);
             refreshShape();
-            if (coming) {
-                fromLine(s.lineUp.length > 1 ? "From Ticketmaster. Take off anyone you won't see." : `From Ticketmaster. It doesn't list ${s.festival ? "the other bands" : "any support"}, so add them when you know.`);
-                if (!s.tour && !s.festival) tourHint("Ticketmaster doesn't name a tour for this one.");
-                return findPhotos();
-            }
             fromLine("Looking for who else played…");
             try {
                 const others = ((await api("GET", `/api/lookup/same-night?venueId=${encodeURIComponent(s.venueId)}&date=${s.date}`)) ?? []).filter((o) => !same(o.band, s.band) && !same(o.band, "Various Artists"));
@@ -1254,8 +1378,12 @@
             addAct({ role: "Opener" });
         }
         if (row?.venue) useVenue(row.venue);
-        showAsk(isNew);
+        showAsk(isNew && !startWith);
         askFirst();
+        if (isNew && startWith) {
+            askBand.value = startWith;
+            byHand();
+        }
         refreshShape();
 
         // ---------- saving ----------
@@ -1293,13 +1421,14 @@
             if (yearOnly) {
                 if (!form.year.value) return problem(form.year, isPast() ? "Which year was it?" : "Which year is it?");
             } else {
-                if (day("date") === undefined) return problem(form.date, "That date isn't one. Use dd/mm/yyyy.");
-                if (isFestival() && day("endDate") === undefined) return problem(form.endDate, "The last day isn't a date. Use dd/mm/yyyy.");
+                if (day("date") === undefined) return problem(form.date, "That date isn't one. Try 3 July, or 03/07/2027.");
+                if (isFestival() && day("endDate") === undefined) return problem(form.endDate, "The last day isn't a date. Try 5 July, or 05/07/2027.");
                 if (!day("date")) return problem(form.date, `${isPast() ? "When was it?" : "When is it?"} If you don't know the day, the year is enough: click “Only know the year?”.`);
             }
             const bad = [...form.querySelectorAll('input[type="number"]')].find((i) => !i.validity.valid && i.offsetParent);
             if (bad) return problem(bad, bad.name === "rating" || bad.dataset.a === "rating" ? "Ratings go from 0 to 11, in halves." : "That number doesn't look right.");
             busy(d, form.querySelector("button[type=submit]"), async () => {
+                await Promise.race([looking, new Promise((r) => setTimeout(r, 4000))]); // the venue's address, if it's still on its way
                 let saved = savedRow ? await api("PUT", `/api/concerts/${savedRow.id}`, body()) : await api("POST", "/api/concerts", body());
                 savedRow = saved;
                 try {

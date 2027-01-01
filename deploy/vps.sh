@@ -10,11 +10,12 @@
 #   ./deploy/vps.sh delete-user <name>
 #   ./deploy/vps.sh seed             add the first concerts (Import/seed.json) that aren't there
 #   ./deploy/vps.sh lookup-bands [--all]   look up bands, tours and festivals now
-#   ./deploy/vps.sh backup           run a backup now and download it to ./backups/
+#   ./deploy/vps.sh backup           run a backup now and download it to ./backups/, with the photos you don't have yet
 #   ./deploy/vps.sh ssh
 #
-#   ./deploy/vps.sh restore <backup.db>  replace the live database with a backup (app restarts)
-#   ./deploy/vps.sh reset-db             back up, then delete the live database: concerts and users (app restarts empty)
+#   ./deploy/vps.sh restore <backup.db>  replace the live database with a backup, and put back its photos (app restarts);
+#                                        the photos come from the server's backup, or the "photos" folder beside the file
+#   ./deploy/vps.sh reset-db             back up, then delete everything live: concerts, photos, users (app restarts empty)
 #
 # The server address comes from deploy/secrets/host (e.g. "raul@203.0.113.10"), or $VPS_HOST.
 # Everything runs as the server's "concerts" user. The movies site has its own user, and its own copy of this script.
@@ -133,10 +134,40 @@ case "$cmd" in
         latest="${latest##*/}"
         as_concerts cat "backups/$latest" > "$DIR/../backups/$latest"
         echo "Downloaded backups/$latest"
+
+        # the photos that aren't here yet; into a folder of their own first, so none is left half downloaded
+        photos="$DIR/../backups/photos"; mkdir -p "$photos"
+        # shellcheck disable=SC2016
+        missing="$(LC_ALL=C comm -23 <(script_as_concerts '[ -d backups/photos ] || exit 0; cd backups/photos; find . -maxdepth 1 -name "*.webp" -printf "%f\n"' | LC_ALL=C sort) \
+            <(find "$photos" -maxdepth 1 -name '*.webp' -printf '%f\n' | LC_ALL=C sort))"
+        if [[ -n "$missing" ]]; then
+            part="$(mktemp -d "$photos/.part-XXXXXX")"
+            # shellcheck disable=SC2064
+            trap "rm -rf '$part'" EXIT
+            script_as_concerts 'tar -C backups/photos -cf - -T -' <<< "$missing" | tar -C "$part" -xf -
+            find "$part" -name '*.webp' -exec mv -t "$photos" {} +
+            echo "Downloaded $(wc -l <<< "$missing") new photo files to backups/photos"
+        fi
         ;;
     restore)
         file="${1:?usage: restore <backup.db>}"
         [[ "$(head -c 15 "$file")" == "SQLite format 3" ]] || { echo "$file is not a SQLite database" >&2; exit 1; }
+        # the photos it has that the server doesn't, neither on the site nor in its backup
+        photos="$(cd "$(dirname "$file")" && pwd)/photos"
+        keys="$(sqlite3 "file:$file?mode=ro" 'SELECT "Key" FROM Photos' 2>/dev/null || true)" # an older backup has none
+        if [[ -n "$keys" && -d "$photos" ]]; then
+            # shellcheck disable=SC2016
+            there="$(script_as_concerts '
+                vol="$(podman volume inspect concerts-data --format "{{.Mountpoint}}")"
+                podman unshare sh -c "ls \"\$1/photos\" \"\$2\" 2>/dev/null || true" _ "$vol" ~/backups/photos')"
+            here="$(LC_ALL=C comm -12 <(while read -r k; do printf '%s\n' "$k"-{full,screen,small}.webp; done <<< "$keys" | LC_ALL=C sort) \
+                <(find "$photos" -maxdepth 1 -name '*.webp' -printf '%f\n' | LC_ALL=C sort))"
+            missing="$(LC_ALL=C comm -23 <(printf '%s' "${here:+$here$'\n'}") <(LC_ALL=C sort -u <<< "$there"))"
+            if [[ -n "$missing" ]]; then
+                echo "Sending $(wc -l <<< "$missing") photo files…"
+                tar -C "$photos" -cf - -T - <<< "$missing" | script_as_concerts 'umask 077; mkdir -p backups/photos; tar -C backups/photos -xf -'
+            fi
+        fi
         script_as_concerts 'umask 077; cat > restore.db' < "$file"
         # The app runs as the image's "app" user (uid 1654); podman unshare maps uids the same way the container does.
         # shellcheck disable=SC2016
@@ -149,11 +180,20 @@ case "$cmd" in
             podman unshare sh -c "
                 cd \"\$1\" && { [ ! -f concerts.db ] || sqlite3 concerts.db \".backup before-restore.db\"; }
                 rm -f concerts.db concerts.db-wal concerts.db-shm && cp \"\$2\" concerts.db && chown 1654:1654 concerts.db" _ "$vol" ~/restore.db
+            # its photos, where they are no longer on the site
+            lost="$({ sqlite3 restore.db "SELECT \"Key\" FROM Photos" 2>/dev/null || true; } | podman unshare sh -c "
+                mkdir -p \"\$1/photos\"; lost=0
+                while read -r k; do
+                    [ -f \"\$1/photos/\$k-full.webp\" ] || for f in \"\$2/\$k\"-*.webp; do [ ! -f \"\$f\" ] || cp \"\$f\" \"\$1/photos/\"; done
+                    [ -f \"\$1/photos/\$k-full.webp\" ] || lost=\$((lost + 1))
+                done
+                chown -R 1654:1654 \"\$1/photos\"; echo \$lost" _ "$vol" ~/backups/photos)"
             systemctl --user start concerts-app.service
+            [[ "$lost" == 0 ]] || echo "$lost of its photos are in neither backup, so they stay missing." >&2
             echo "Restored, with ${n#ok?} concerts. The database it replaced is before-restore.db in the concerts-data volume."'
         ;;
     reset-db)
-        read -rp "Delete ALL live data (concerts, bands, pictures, users)? A backup is taken first. Type 'reset' to go on: " ok
+        read -rp "Delete ALL live data (concerts, bands, pictures, your photos, users)? A backup is taken first. Type 'reset' to go on: " ok
         [[ "$ok" == reset ]] || exit 1
         "$0" backup
         # The app makes an empty database when it starts.
@@ -161,7 +201,7 @@ case "$cmd" in
         script_as_concerts '
             systemctl --user stop concerts-app.service
             vol="$(podman volume inspect concerts-data --format "{{.Mountpoint}}")"
-            podman unshare sh -c "rm -f \"\$1/concerts.db\" \"\$1/concerts.db-wal\" \"\$1/concerts.db-shm\"" _ "$vol"
+            podman unshare sh -c "rm -f \"\$1/concerts.db\" \"\$1/concerts.db-wal\" \"\$1/concerts.db-shm\"; rm -rf \"\$1/photos\"" _ "$vol"
             systemctl --user start concerts-app.service'
         echo "Live database reset. Next: create-user, seed."
         ;;

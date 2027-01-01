@@ -53,7 +53,7 @@
 }
 
 /* the slant, on names only */
-[data-theme="80s-rock"] :is(.hero-title, .stage-title, .modal-title, .card-title, .gig-cover-name, .bill, .act-name, .scene-name, .wall-name, .spine-name, .flow-caption h2, .venue-title, .year-bill-name, .panel-heading) {
+[data-theme="80s-rock"] :is(.hero-title, .stage-title, .modal-title, .card-title, .gig-cover-name, .bill, .act-name, .flow-caption h2, .venue-title, .year-bill-name, .panel-heading) {
     font-style: italic;
 }
 

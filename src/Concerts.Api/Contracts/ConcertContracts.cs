@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Concerts.Api.Data;
+using Concerts.Api.Endpoints;
 
 namespace Concerts.Api.Contracts;
 
@@ -34,10 +35,13 @@ public record ConcertDto(
     string? Notes,
     string? PosterUrl,
     List<ActDto> Acts,
+    // how many photos it has, and the first few for its ticket
+    int PhotoCount,
+    List<PhotoDto> Photos,
     DateTime CreatedAt,
     DateTime UpdatedAt)
 {
-    /// <summary>Expects the venue, tour, festival and acts with their bands loaded (ConcertsEndpoints.Whole).</summary>
+    /// <summary>Expects the venue, tour, festival, photos and acts with their bands loaded (ConcertsEndpoints.Whole).</summary>
     public static ConcertDto From(Concert c) => new(
         c.Id, c.Kind, c.Title(), c.Name, c.Year, c.Date, c.EndDate, c.IsUpcoming(UkTime.Today()),
         c.Venue is null ? null : VenueDto.From(c.Venue),
@@ -45,7 +49,14 @@ public record ConcertDto(
         c.TicketPrice, c.Currency, c.Rating, c.Companions, c.Notes,
         c.PosterUpdatedAt is { } at ? $"/api/concerts/{c.Id}/poster?v={at.Ticks}" : null,
         c.Acts.OrderBy(a => a.Order).ThenBy(a => a.Id).Select(ActDto.From).ToList(),
+        c.Photos.Count, c.Photos.InOrder().Take(6).Select(PhotoDto.From).ToList(),
         c.CreatedAt, c.UpdatedAt);
+}
+
+/// <summary>One of your photos. Its pictures are at /api/photos/{id}/{full|screen|small}?v={v}.</summary>
+public record PhotoDto(int Id, int ConcertId, int? ActId, string V, DateTime? TakenAt, int Width, int Height)
+{
+    public static PhotoDto From(Photo p) => new(p.Id, p.ConcertId, p.ActId, p.Key[..8], p.TakenAt, p.Width, p.Height);
 }
 
 public record ActDto(
@@ -97,13 +108,14 @@ public record BandDto(
     string? LogoUrl,
     string? ArtUrl,
     bool Synced,
+    bool WantToSee,
     List<PictureCredit> Credits)
 {
     public static BandDto From(Band b, List<PictureCredit>? credits = null)
     {
         var s = BandSummaryDto.From(b);
         return new(b.Id, b.Name, b.Genres, b.Country, b.FormedYear, b.Bio, b.Website, b.AudioDbId, b.MusicBrainzId,
-            s.PhotoUrl, s.LogoUrl, s.ArtUrl, s.Synced, credits ?? []);
+            s.PhotoUrl, s.LogoUrl, s.ArtUrl, s.Synced, b.WantToSee, credits ?? []);
     }
 }
 
@@ -264,6 +276,11 @@ public record VenueRequest(
           ?? (OsmType is { Length: > 0 } and not ("node" or "way" or "relation") ? "That OpenStreetMap place looks wrong." : null)
           ?? (WikidataId is { Length: > 0 } && !Regex.IsMatch(WikidataId, "^Q[0-9]{1,15}$") ? "That Wikidata id looks wrong." : null);
 
+    /// <summary>One the site has: its id is what counts, the rest is for the form to show.</summary>
+    public static VenueRequest From(Venue v) => new(
+        v.Id, v.Name, v.Street, v.City, v.Region, v.Postcode, v.Country, v.CountryCode, v.Latitude, v.Longitude,
+        v.Website, v.Capacity, v.OsmType, v.OsmId, v.WikidataId);
+
     public void ApplyTo(Venue v)
     {
         static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -275,6 +292,17 @@ public record VenueRequest(
         (v.OsmType, v.OsmId, v.WikidataId) = (Text(OsmType), OsmId, Text(WikidataId));
     }
 }
+
+/// <summary>A photo, to another concert.</summary>
+public record PhotoMove(int ConcertId);
+
+/// <summary>Whose set some of a concert's photos are from: one of its acts, or null for none.</summary>
+public record PhotosOfAct(List<int>? Ids, int? ActId);
+
+/// <summary>A band to add by itself, with no concert.</summary>
+public record BandAddRequest(string? Name, bool WantToSee);
+
+public record WantRequest(bool Want);
 
 /// <summary>What can be changed about a band by hand.</summary>
 public record BandRequest(string? Name, List<string>? Genres, string? Country, int? FormedYear, string? Bio, string? Website)

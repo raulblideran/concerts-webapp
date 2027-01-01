@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Concerts.Api.Data;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
@@ -8,7 +10,15 @@ namespace Concerts.Api.Services;
 /// <summary>A place on OpenStreetMap that could be the venue, with its address.</summary>
 public record VenueCandidate(
     string Name, string? Street, string? City, string? Region, string? Postcode, string? Country, string? CountryCode,
-    double Latitude, double Longitude, string? Website, int? Capacity, string OsmType, long OsmId, string? WikidataId, string Kind);
+    double Latitude, double Longitude, string? Website, int? Capacity, string OsmType, long OsmId, string? WikidataId, string Kind)
+{
+    /// <summary>A building or a park, say, and not the bus stop outside it, its car park or the street.</summary>
+    [JsonIgnore]
+    public bool HoldsPeople { get; init; }
+
+    [JsonIgnore]
+    public bool IsVenue => Array.IndexOf(VenueLookup.Kinds, Kind) >= 0;
+}
 
 /// <summary>
 /// Finds venues on OpenStreetMap (nominatim.openstreetmap.org), and their capacity on Wikidata when the map doesn't
@@ -20,9 +30,57 @@ public class VenueLookup(HttpClient http, IMemoryCache cache, IOptions<LookupOpt
     private static readonly Pace Nominatim = new(TimeSpan.FromSeconds(1.1));
 
     // what OpenStreetMap calls the places concerts are in, best first
-    private static readonly string[] Kinds = ["music_venue", "events_venue", "stadium", "arena", "theatre", "concert_hall", "nightclub", "arts_centre", "events_centre", "bar", "pub", "park", "exhibition_centre", "conference_centre", "sports_centre", "community_centre"];
+    internal static readonly string[] Kinds = ["music_venue", "events_venue", "stadium", "arena", "theatre", "concert_hall", "nightclub", "arts_centre", "events_centre", "bar", "pub", "park", "exhibition_centre", "conference_centre", "sports_centre", "community_centre"];
 
+    private static readonly string[] NotPlaces = ["highway", "railway", "public_transport", "aeroway", "waterway", "place", "boundary"];
+    private static readonly string[] Outside = ["parking", "parking_space", "parking_entrance", "bicycle_parking", "bicycle_rental", "car_rental", "taxi", "bus_station", "charging_station", "atm", "toilets"];
+
+    /// <summary>What could be it, for you to pick from.</summary>
     public async Task<List<VenueCandidate>> SearchAsync(string query, CancellationToken ct = default)
+    {
+        var found = await AskAsync(query, ct);
+        // "Club Academy, University of Manchester Students' Union, Manchester" is on the map as Club Academy
+        return found.Count == 0 && query.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) is { Length: > 2 } parts
+            ? await AskAsync(string.Join(", ", parts.Where((_, i) => i != 1)), ct) : found;
+    }
+
+    /// <summary>
+    /// The one place on the map that is this venue, or null: nobody is asked, so it has to be a sure thing. Names change
+    /// with the sponsor ("First Direct Arena" is now "First Direct Bank Arena"), and a city can be its neighbour's on
+    /// the map (Victoria Warehouse, Manchester, is in Trafford), but searching with the city keeps to that one.
+    /// </summary>
+    public async Task<VenueCandidate?> FindAsync(Venue v, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(v.City) || Names.Same(v.Name, v.City)) return null; // only "somewhere in London", so far
+        VenueCandidate? best = null;
+        foreach (var name in Called(v.Name))
+        {
+            var query = string.Join(", ", new[] { name, name.Contains(v.City, StringComparison.OrdinalIgnoreCase) ? null : v.City, v.Country }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            var it = (await AskAsync(query, ct)).Where(x => IsIt(x, name, v))
+                .OrderBy(x => Names.Same(x.Name, name) ? 0 : 1).ThenBy(x => x.Street is null ? 1 : 0).FirstOrDefault();
+            if (best is null || (best.Street is null && it?.Street is not null)) best = it ?? best;
+            if (best?.Street is not null) break;
+        }
+        return best;
+    }
+
+    /// <summary>What to look for it by: its name, that without a sponsor the map leaves out, and what comes before a comma.</summary>
+    private static IEnumerable<string> Called(string name)
+    {
+        var first = name.Split(',')[0].Trim();
+        return new[] { name, WithoutO2(name), first, WithoutO2(first) }.Where(n => n.Length > 0).Distinct();
+        static string WithoutO2(string n) => n.StartsWith("O2 ", StringComparison.OrdinalIgnoreCase) && n.Count(c => c == ' ') > 1 ? n[3..].Trim() : n;
+    }
+
+    private static bool IsIt(VenueCandidate x, string name, Venue v)
+    {
+        if (!x.HoldsPeople || (v.CountryCode is not null && x.CountryCode is not null && v.CountryCode != x.CountryCode)) return false;
+        if (Names.Same(x.Name, name)) return true;
+        // With words of its own ("First Direct Bank Arena") it could be something else nearby, so it has to be a venue
+        return Names.Within(x.Name, name) || (x.IsVenue && Names.Within(name, x.Name));
+    }
+
+    private async Task<List<VenueCandidate>> AskAsync(string query, CancellationToken ct)
     {
         var key = $"venues:{Names.Key(query)}";
         if (cache.TryGetValue(key, out List<VenueCandidate>? known)) return known!;
@@ -38,6 +96,8 @@ public class VenueLookup(HttpClient http, IMemoryCache cache, IOptions<LookupOpt
         return found;
     }
 
+    private static readonly string[] OnFoot = [" Footpath", " Steps", " Stairs", " Ramp", " Footbridge", " Underpass", " Subway"];
+
     private static VenueCandidate? Parse(JsonElement e)
     {
         if (e.Text("name") is not { } name || e.Text("osm_type") is not { } type || !long.TryParse(e.Text("osm_id"), out var id)
@@ -46,6 +106,8 @@ public class VenueLookup(HttpClient http, IMemoryCache cache, IOptions<LookupOpt
         var a = e.Get("address") ?? default;
         var tags = e.Get("extratags") ?? default;
         var road = a.Text("road") ?? a.Text("pedestrian") ?? a.Text("footway");
+        // Wembley Stadium's nearest "road" is a flight of steps: nothing to find it by
+        if (road is not null && a.Text("house_number") is null && OnFoot.Any(w => road.EndsWith(w, StringComparison.OrdinalIgnoreCase))) road = null;
         var website = tags.Text("website") ?? tags.Text("contact:website");
         return new(
             name,
@@ -54,7 +116,10 @@ public class VenueLookup(HttpClient http, IMemoryCache cache, IOptions<LookupOpt
             a.Text("state"), a.Text("postcode"), a.Text("country"), a.Text("country_code")?.ToUpperInvariant(),
             lat, lon, Contracts.Links.Error(website, "") is null ? website : null,
             int.TryParse(tags.Text("capacity"), NumberStyles.None, CultureInfo.InvariantCulture, out var capacity) ? capacity : null,
-            type, id, tags.Text("wikidata"), e.Text("type") ?? "");
+            type, id, tags.Text("wikidata"), e.Text("type") ?? "")
+        {
+            HoldsPeople = !NotPlaces.Contains(e.Text("category")) && !Outside.Contains(e.Text("type")),
+        };
     }
 
     /// <summary>The map has "City of Nottingham" in places; everyone else says Nottingham. London's boroughs are London.</summary>

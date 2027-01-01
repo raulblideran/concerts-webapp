@@ -1,7 +1,11 @@
 // Themed date picker. The native <input type="date"> popup can't be styled, so date fields are
 // text inputs (dd/mm/yyyy, typing works too) with a calendar popover built from the theme tokens.
 //
-//   DatePicker.attach(input)   input: <input data-date value="yyyy-mm-dd">
+//   DatePicker.attach(input)   input: <input data-date value="yyyy-mm-dd">, or data-date="ahead" for a day to come:
+//                              "3 july" is then the next one, where otherwise it's the last one
+//   DatePicker.hint(input, { weekday, month, year })   what's known of a day that isn't (weekday: 0 is Sunday): where
+//                              the calendar opens, and the days it marks. Nothing clears it
+//   DatePicker.open(input)     shows the calendar
 //   DatePicker.iso(input)      "yyyy-mm-dd", null when empty, undefined when the text isn't a date
 
 (function () {
@@ -21,9 +25,39 @@
         return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
     }
 
-    // "15/4/2020", "15-04-20", "15.04.2020" or "2020-04-15". Returns a Date, null (empty) or undefined (invalid).
-    function parse(text) {
-        text = text.trim();
+    // "sat 3 july", "july 3rd 2027", "3/7", "tomorrow". Without a year it's the nearest such day to come, or gone by;
+    // with a weekday, the nearest that's on one, if there is one within a few years. (ShowWords.cs reads them alike.)
+    const MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?";
+    const DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
+    const DAY_MONTH = new RegExp(`^${DAY}\\s*(?:of\\s+)?${MONTH}(?:,?\\s+(\\d{4}))?$`);
+    const MONTH_DAY = new RegExp(`^${MONTH}\\s*${DAY}(?:,?\\s+(\\d{4}))?$`);
+    function words(text, ahead) {
+        const now = today();
+        if (text === "today" || text === "tonight") return now;
+        if (text === "tomorrow") return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+        if (text === "yesterday") return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+        const week = /^(?:on\s+)?(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+(?:the\s+)?/.exec(text);
+        const weekday = week ? ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(week[1]) : null;
+        if (week) text = text.slice(week[0].length);
+        let d, m, y, match;
+        if ((match = DAY_MONTH.exec(text))) [, d, m, y] = match;
+        else if ((match = MONTH_DAY.exec(text))) [, m, d, y] = match;
+        else if ((match = /^(\d{1,2})[/.](\d{1,2})$/.exec(text))) [, d, m] = match;
+        else return undefined;
+        m = /^\d/.test(m) ? Number(m) - 1 : MONTHS.findIndex((name) => name.toLowerCase().startsWith(m));
+        d = Number(d);
+        const on = (year) => {
+            const date = new Date(year, m, d);
+            return date.getMonth() === m && date.getDate() === d ? date : null;
+        };
+        if (y) return on(Number(y)) ?? undefined;
+        const years = Array.from({ length: 12 }, (_, i) => on(now.getFullYear() + (ahead ? i : -i))).filter((x) => x && (ahead ? x >= now : x <= now));
+        return years.slice(0, ahead ? 3 : 12).find((x) => x.getDay() === weekday) ?? years[0];
+    }
+
+    // "15/4/2020", "15-04-20", "15.04.2020", "2020-04-15" or words. Returns a Date, null (empty) or undefined (invalid).
+    function parse(text, ahead = false) {
+        text = text.trim().toLowerCase();
         if (!text) return null;
         let y, m, d;
         let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
@@ -31,10 +65,13 @@
         else if ((match = /^(\d{1,2})[/.\-\s](\d{1,2})[/.\-\s](\d{2}|\d{4})$/.exec(text))) {
             [, d, m, y] = match.map(Number);
             if (y < 100) y += 2000;
-        } else return undefined;
+        } else return words(text, ahead);
         const date = new Date(y, m - 1, d);
         return date.getMonth() === m - 1 && date.getDate() === d ? date : undefined;
     }
+
+    const isAhead = (input) => input.dataset.date === "ahead";
+    const hints = new WeakMap(); // input → what hint() was told
 
     let open = null; // the one popover that's showing: { input, el, close }
 
@@ -42,8 +79,7 @@
         const initial = fromIso(input.value);
         input.type = "text";
         input.value = initial ? toText(initial) : "";
-        input.placeholder = "dd/mm/yyyy";
-        input.inputMode = "numeric";
+        input.placeholder = isAhead(input) ? "Sat 3 July" : "dd/mm/yyyy";
         input.autocomplete = "off";
 
         const wrap = document.createElement("div");
@@ -60,7 +96,7 @@
 
         // Tidy what was typed into dd/mm/yyyy once it parses.
         input.addEventListener("change", () => {
-            const d = parse(input.value);
+            const d = parse(input.value, isAhead(input));
             if (d) input.value = toText(d);
             input.classList.toggle("is-invalid", d === undefined);
         });
@@ -75,8 +111,11 @@
 
     function show(input, button) {
         open?.close(false);
-        const selected = parse(input.value) || null;
-        let focus = selected || today();
+        const selected = parse(input.value, isAhead(input)) || null;
+        const { weekday = null, month = null, year = null } = hints.get(input) ?? {};
+        const marked = (d) => d.getDay() === weekday && (!isAhead(input) || d >= today());
+        let focus = selected || (month ? new Date(year, month - 1, 1) : today());
+        if (!selected && weekday !== null) while (!marked(focus)) focus = new Date(focus.getFullYear(), focus.getMonth(), focus.getDate() + 1);
         let view = "days";
 
         const el = document.createElement("div");
@@ -105,7 +144,7 @@
                         cells.push(`<td role="gridcell">${cell(
                             d.getDate(),
                             `data-iso="${toIso(d)}" tabindex="${sameDay(d, focus) ? 0 : -1}" aria-label="${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}"${sameDay(d, selected) ? ' aria-selected="true"' : ""}${sameDay(d, today()) ? ' aria-current="date"' : ""}`,
-                            ["dp-day", d.getMonth() !== m && "is-outside"],
+                            ["dp-day", d.getMonth() !== m && "is-outside", marked(d) && "is-hinted"],
                         )}</td>`);
                     }
                     rows.push(`<tr>${cells.join("")}</tr>`);
@@ -164,6 +203,15 @@
             const below = r.bottom + 6 + h <= window.innerHeight || r.top - 6 - h < 0;
             el.style.top = `${below ? r.bottom + 6 : r.top - 6 - h}px`;
             el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+        }
+        // it stays by its box when the form moves: a picture coming in, or a line of help
+        let at = "";
+        function follow() {
+            if (!el.isConnected) return;
+            const r = input.parentNode.getBoundingClientRect(), now = `${r.left},${r.top},${r.bottom}`;
+            if (at !== now) place();
+            at = now;
+            requestAnimationFrame(follow);
         }
 
         el.addEventListener("click", (e) => {
@@ -244,9 +292,6 @@
         const onOutside = (e) => {
             if (!el.contains(e.target) && !input.parentNode.contains(e.target)) close(false);
         };
-        const onScroll = (e) => {
-            if (!el.contains(e.target)) place();
-        };
 
         function close(refocus) {
             if (open?.el !== el) return;
@@ -254,25 +299,21 @@
             el.remove();
             button.setAttribute("aria-expanded", "false");
             document.removeEventListener("mousedown", onOutside, true);
-            window.removeEventListener("scroll", onScroll, true);
-            window.removeEventListener("resize", place);
             if (refocus) input.focus();
         }
 
         render();
-        place();
+        follow();
         button.setAttribute("aria-expanded", "true");
         document.addEventListener("mousedown", onOutside, true);
-        window.addEventListener("scroll", onScroll, true);
-        window.addEventListener("resize", place);
         open = { input, el, close };
         focusCurrent();
     }
 
     function iso(input) {
-        const d = parse(input.value);
+        const d = parse(input.value, isAhead(input));
         return d ? toIso(d) : d;
     }
 
-    window.DatePicker = { attach, iso, parse };
+    window.DatePicker = { attach, iso, parse, hint: (input, known) => hints.set(input, known), open: (input) => show(input, input.parentNode.querySelector(".date-toggle")) };
 })();

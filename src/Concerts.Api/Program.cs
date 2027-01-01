@@ -105,10 +105,14 @@ builder.Services.AddRateLimiter(o =>
 // ---- external services ----
 builder.Services.AddMemoryCache();
 builder.Services.Configure<LookupOptions>(config.GetSection("Lookup"));
+builder.Services.Configure<PhotoOptions>(config.GetSection("Photos"));
+builder.Services.AddSingleton<PhotoStore>();
 builder.Services.AddScoped<ConcertWriter>();
+builder.Services.AddScoped<ComingShows>();
 builder.Services.AddScoped<BandPictureFinder>();
 builder.Services.AddScoped<BandMetadataService>();
 builder.Services.AddScoped<EventLogos>();
+builder.Services.AddScoped<VenuePlaces>();
 builder.Services.AddSingleton<BandLookupSignal>();
 builder.Services.AddHostedService<BandLookupWorker>();
 
@@ -130,7 +134,6 @@ builder.Services.AddHttpClient<SetlistFmClient>((sp, c) =>
     var key = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<LookupOptions>>().Value.SetlistFmKey;
     if (!string.IsNullOrWhiteSpace(key)) c.DefaultRequestHeaders.Add("x-api-key", key.Trim());
 });
-builder.Services.AddHttpClient<TicketmasterClient>(c => Site(c, "https://app.ticketmaster.com/"));
 
 // Band pictures, from the known picture servers only (PictureClient). No redirects: they could lead elsewhere.
 builder.Services.AddHttpClient<PictureClient>(c => Site(c)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
@@ -139,19 +142,22 @@ builder.Services.AddHttpClient<PictureClient>(c => Site(c)).ConfigurePrimaryHttp
     UseCookies = false,
 });
 
-// Pictures from any site (a link pasted in the form): public internet only, see CoverFetcher.
-builder.Services.AddHttpClient<CoverFetcher>(c =>
+// Pictures and event pages from any site (a link pasted in the form): public internet only, see CoverFetcher.
+static void AnySite(HttpClient c)
 {
     c.Timeout = TimeSpan.FromSeconds(15);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; concerts-webapp)");
-}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+}
+static SocketsHttpHandler PublicInternetOnly() => new()
 {
     ConnectCallback = CoverFetcher.ConnectPublicOnly,
     AllowAutoRedirect = true,
     MaxAutomaticRedirections = 3,
     UseCookies = false,
     AutomaticDecompression = System.Net.DecompressionMethods.All,
-});
+};
+builder.Services.AddHttpClient<CoverFetcher>(AnySite).ConfigurePrimaryHttpMessageHandler(PublicInternetOnly);
+builder.Services.AddHttpClient<EventPages>(AnySite).ConfigurePrimaryHttpMessageHandler(PublicInternetOnly);
 
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
@@ -248,6 +254,7 @@ async Task<IResult> LinkedPage(HttpContext ctx, ConcertsDbContext db, string fil
 foreach (var path in (string[])["/", "/index.html"]) app.MapGet(path, (HttpContext ctx, ConcertsDbContext db) => LinkedPage(ctx, db, "index.html"));
 foreach (var path in (string[])["/upcoming", "/upcoming.html"]) app.MapGet(path, (HttpContext ctx, ConcertsDbContext db) => LinkedPage(ctx, db, "upcoming.html"));
 app.MapGet("/bands/{id:int}", (int id, HttpContext ctx, ConcertsDbContext db) => LinkedPage(ctx, db, "band.html", id));
+foreach (var path in (string[])["/gallery", "/gallery.html"]) app.MapGet(path, (HttpContext ctx, ConcertsDbContext db) => LinkedPage(ctx, db, "gallery.html"));
 foreach (var page in (string[])["bands", "venues", "stats"])
 {
     app.MapGet($"/{page}", (HttpContext ctx) => Page(ctx, $"{page}.html"));
@@ -286,6 +293,7 @@ app.MapGet("/sw.js", (HttpContext ctx) =>
 app.MapConcertsEndpoints();
 app.MapBandsEndpoints();
 app.MapEventsEndpoints();
+app.MapPhotosEndpoints();
 app.MapLookupEndpoints();
 app.MapAuthEndpoints();
 app.MapUsersEndpoints();

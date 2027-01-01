@@ -86,6 +86,12 @@ public static class Cli
             if (!await logos.LookUpAsync(e)) failed++;
             Console.WriteLine($"  {e.Name}: {(e.LogoLookedUpAt is null ? "a site isn't answering; the app tries again every hour" : e.LogoUpdatedAt is null ? "no logo found; add one in the concert's form" : "logo")}");
         }
+        var places = sp.GetRequiredService<VenuePlaces>();
+        foreach (var v in await places.WaitingAsync())
+        {
+            if (!await places.LookUpAsync(v)) failed++;
+            Console.WriteLine($"  {v.Name}: {(v.LookedUpAt is null ? "the map isn't answering; the app tries again every hour" : v.Latitude is null ? "not found on the map; you can look for it on the Venues page" : "on the map")}");
+        }
         return failed == 0 ? 0 : 1;
     }
 

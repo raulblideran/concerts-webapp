@@ -26,6 +26,13 @@ public static class Names
 
     public static bool Same(string a, string b) => Key(a) == Key(b);
 
+    /// <summary>Whether every word of one name is in the other, and at least two of them say something: "City Hall" and "Sheffield City Hall".</summary>
+    public static bool Within(string shorter, string longer)
+    {
+        var words = Key(shorter).Split(' ').Where(w => !Little.Contains(w)).ToHashSet();
+        return words.Count >= 2 && words.IsSubsetOf(Key(longer).Split(' '));
+    }
+
     private static readonly HashSet<string> Little = ["the", "a", "an", "of", "and", "in", "on", "at", "to", "for", "with"];
     private static readonly HashSet<string> Extra = ["in", "concert", "live", "orchestra", "symphony", "philharmonic", "show", "tour", "anniversary", "experience"];
 

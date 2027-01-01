@@ -54,6 +54,9 @@ public class Concert : ITimestamped
     /// <summary>Everyone who played, headliners and openers, in <see cref="Act.Order"/>.</summary>
     public List<Act> Acts { get; set; } = [];
 
+    /// <summary>Your own photos of it, in no order (PhotosEndpoints.InOrder).</summary>
+    public List<Photo> Photos { get; set; } = [];
+
     /// <summary>When your own poster (ConcertPoster) was last changed; null without one. Versions its link.</summary>
     public DateTime? PosterUpdatedAt { get; set; }
 

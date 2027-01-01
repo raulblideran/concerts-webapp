@@ -36,26 +36,46 @@
     }).addTo(map);
     map.attributionControl.setPrefix(`<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>`);
     map.setView([52.8, -1.5], 6);
-    const markers = new Map();
     const layer = L.layerGroup().addTo(map);
+    const NEAR = 30; // closer than this, in pixels, and one pin would hide the other's number
+    let pins = []; // { marker, venues }
 
+    // The venues by the pin they share at this zoom: two in one city are one until you're close enough to tell them apart
+    function together(zoom) {
+        const groups = [];
+        for (const v of shown.filter((x) => x.latitude != null)) {
+            const at = map.project([v.latitude, v.longitude], zoom);
+            const near = groups.find((g) => g.at.distanceTo(at) < NEAR);
+            near ? near.venues.push(v) : groups.push({ at, venues: [v] });
+        }
+        return groups.map((g) => g.venues);
+    }
     function drawMarkers() {
         layer.clearLayers();
-        markers.clear();
-        for (const v of shown) {
-            if (v.latitude == null) continue;
-            const icon = L.divIcon({ className: "venue-pin", iconSize: [38, 42], iconAnchor: [19, 41], html: `<span>${v.seen || ""}</span>` });
-            const m = L.marker([v.latitude, v.longitude], { icon, title: `${v.name}, ${visits(v)}`, alt: v.name, keyboard: true });
-            m.on("click", () => select(v.id, { from: "map" }));
-            m.addTo(layer);
-            markers.set(v.id, m);
-        }
+        pins = together(map.getZoom()).map((some) => {
+            const seen = some.reduce((n, v) => n + v.seen, 0), names = Gigs.listText(some.map((v) => v.name));
+            const icon = L.divIcon({ className: `venue-pin${some.length > 1 ? " is-group" : ""}`, iconSize: [38, 42], iconAnchor: [19, 41], html: `<span>${seen || ""}</span>` });
+            const at = L.latLngBounds(some.map((v) => [v.latitude, v.longitude])).getCenter();
+            const marker = L.marker(at, { icon, title: `${names}, ${visits({ seen })}`, alt: names, keyboard: true });
+            marker.on("click", () => (some.length > 1 ? openPin(some) : select(some[0].id, { from: "map" })));
+            marker.addTo(layer);
+            return { marker, venues: some };
+        });
         markSelected();
     }
+    // Closer in, until each has its own pin. In one building they never do, so they take turns.
+    function openPin(some) {
+        const bounds = L.latLngBounds(some.map((v) => [v.latitude, v.longitude]));
+        const zoom = Math.min(17, map.getBoundsZoom(bounds, false, L.point(160, 160)));
+        if (zoom > map.getZoom() && together(zoom).every((g) => g.length < some.length || !g.includes(some[0]))) return map.setView(bounds.getCenter(), zoom);
+        select(some[(some.findIndex((v) => v.id === selected) + 1) % some.length].id, { from: "map" });
+    }
+    map.on("zoomend", drawMarkers);
     function markSelected() {
-        for (const [id, m] of markers) {
-            m.getElement()?.classList.toggle("is-on", id === selected);
-            m.setZIndexOffset(id === selected ? 1000 : 0);
+        for (const { marker, venues: some } of pins) {
+            const on = some.some((v) => v.id === selected);
+            marker.getElement()?.classList.toggle("is-on", on);
+            marker.setZIndexOffset(on ? 1000 : 0);
         }
     }
     function fit() {
@@ -74,6 +94,7 @@
                     <span class="venue-count">${esc(visits(v))}</span>
                     <span class="venue-city">${esc([v.city, v.country].filter(Boolean).join(", "))}</span>
                 </button>
+                ${v.latitude == null ? `<p class="venue-unplaced">Not on the map yet${Auth.me.canEdit ? ` <button type="button" class="link" data-find>Find it on the map</button>` : ""}</p>` : ""}
                 ${on ? `
                 <div class="venue-more">
                     <p class="muted">${esc(Gigs.address(v) || "No address yet")}</p>
@@ -125,7 +146,7 @@
             e.preventDefault();
             return ConcertPopup.open(concerts.find((c) => c.id === Number(gig.dataset.concert)));
         }
-        if (e.target.closest("[data-edit]")) return edit(venues.find((v) => v.id === id));
+        if (e.target.closest("[data-edit], [data-find]")) return edit(venues.find((v) => v.id === id), { find: !!e.target.closest("[data-find]") });
         if (e.target.closest(".venue-head")) {
             select(selected === id ? null : id);
             listBox.querySelector(`[data-venue="${id}"] .venue-head`)?.focus();
@@ -135,7 +156,8 @@
     // ---------- editing ----------
 
     const TEXTS = ["name", "street", "city", "region", "postcode", "country", "website"];
-    function edit(v) {
+    // find: to put it on the map, so what the map has is looked up at once
+    function edit(v, { find = false } = {}) {
         const field = (name, label, value, attrs = "") => `<div><label class="label" for="v-${name}">${label}</label><input id="v-${name}" name="${name}" class="input" value="${esc(value ?? "")}" ${attrs}></div>`;
         const d = Auth.dialog(`Edit ${esc(v.name)}`, `
             <div data-error class="${Auth.CLS.error}" role="alert"></div>
@@ -165,7 +187,7 @@
                 const box = d.$("[data-results]");
                 const found = await Auth.api("GET", `/api/lookup/venues?q=${encodeURIComponent([form.name.value, form.city.value].filter(Boolean).join(", "))}`);
                 box.classList.remove("hidden");
-                box.innerHTML = found.length ? `<ul class="pick-list">${found.map((x, i) => `<li><button type="button" data-i="${i}"><strong>${esc(x.name)}</strong><span>${esc(Gigs.address(x))}</span></button></li>`).join("")}</ul>` : `<p class="muted">Nothing by that name on the map.</p>`;
+                box.innerHTML = found.length ? `<p class="muted">Which of these is it?</p><ul class="pick-list">${found.map((x, i) => `<li><button type="button" data-i="${i}"><strong>${esc(x.name)}</strong><span>${esc(Gigs.address(x))}</span></button></li>`).join("")}</ul>` : `<p class="muted">Nothing by that name on the map. Try a shorter name, or type its latitude and longitude.</p>`;
                 box.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => {
                     const x = found[Number(b.dataset.i)];
                     for (const k of [...TEXTS.filter((k) => k !== "name"), "capacity", "latitude", "longitude"]) if (x[k] != null) form[k].value = x[k];
@@ -173,6 +195,7 @@
                     box.classList.add("hidden");
                 }));
             });
+        if (find) d.$("[data-lookup]").click();
         const num = (k) => (form[k].value === "" ? null : Number(form[k].value));
         form.onsubmit = (e) => {
             e.preventDefault();

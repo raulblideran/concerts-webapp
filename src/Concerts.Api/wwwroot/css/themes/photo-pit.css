@@ -66,7 +66,7 @@
     transition: filter 0.35s ease;
 }
 
-[data-theme="photo-pit"] :is(.card, .wall-item, .scene, .spine, .ticket-poster, .band-row, .flow-item, .stage-strip button):is(:hover, :focus-visible) img:not(.band-logo) {
+[data-theme="photo-pit"] :is(.card, .ticket-poster, .band-row, .flow-item, .stage-strip button):is(:hover, :focus-visible) img:not(.band-logo) {
     filter: none;
 }
 

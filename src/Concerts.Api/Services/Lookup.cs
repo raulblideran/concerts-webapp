@@ -11,9 +11,6 @@ public class LookupOptions
     /// <summary>Your setlist.fm key (setlist.fm/settings/api). Without it, set lists and a band's past shows are off.</summary>
     public string SetlistFmKey { get; set; } = "";
 
-    /// <summary>Your Ticketmaster key (developer.ticketmaster.com). Without it, the Upcoming form can't list a band's shows.</summary>
-    public string TicketmasterKey { get; set; } = "";
-
     /// <summary>Look new bands up in the background after a save. Off in tests.</summary>
     public bool Background { get; set; } = true;
 

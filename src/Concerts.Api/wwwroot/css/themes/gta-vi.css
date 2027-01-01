@@ -67,7 +67,7 @@
     filter: brightness(0.62);
 }
 
-[data-theme="gta-vi"] body:has(#cardsGrid .card, .view-spines, .view-wall, .view-scenes, .view-flow)::before {
+[data-theme="gta-vi"] body:has(#cardsGrid .card, .view-flow)::before {
     filter: none;
 }
 
@@ -331,15 +331,6 @@
     padding: 14px 28px;
 }
 
-[data-theme="gta-vi"] .wall-note {
-    width: fit-content;
-    margin-inline: auto;
-    padding: 4px 14px;
-    border-radius: var(--radius);
-    background: var(--vi-smoke);
-    color: #fdfdfd;
-}
-
 [data-theme="gta-vi"] .footer {
     border-top: 0;
     background: linear-gradient(transparent, rgba(20, 9, 34, 0.7) 40%);
@@ -476,7 +467,7 @@
 
 /* ---------- names, in the logo's lettering ---------- */
 
-[data-theme="gta-vi"] :is(.stage-title, .card-title, .modal-title, .scene-name, .wall-name, .spine-name, .flow-caption h2, .record-name, .gig-cover-name, .bill, .act-name, .venue-title, .year-bill-name) {
+[data-theme="gta-vi"] :is(.stage-title, .card-title, .modal-title, .flow-caption h2, .record-name, .gig-cover-name, .bill, .act-name, .venue-title, .year-bill-name) {
     font-family: "Anybody", var(--font-display);
     font-weight: 900;
     font-stretch: 64%;

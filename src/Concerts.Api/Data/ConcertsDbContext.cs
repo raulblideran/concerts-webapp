@@ -15,6 +15,7 @@ public class ConcertsDbContext(DbContextOptions<ConcertsDbContext> options)
     public DbSet<Festival> Festivals => Set<Festival>();
     public DbSet<EventLogo> EventLogos => Set<EventLogo>();
     public DbSet<ConcertPoster> ConcertPosters => Set<ConcertPoster>();
+    public DbSet<Photo> Photos => Set<Photo>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -106,6 +107,16 @@ public class ConcertsDbContext(DbContextOptions<ConcertsDbContext> options)
             e.HasKey(p => p.ConcertId);
             e.HasOne(p => p.Concert).WithOne().HasForeignKey<ConcertPoster>(p => p.ConcertId).OnDelete(DeleteBehavior.Cascade);
             e.Property(p => p.ContentType).HasMaxLength(40);
+        });
+
+        builder.Entity<Photo>(e =>
+        {
+            e.Property(p => p.Key).HasMaxLength(32);
+            e.Property(p => p.Hash).HasMaxLength(64);
+            // its files are deleted by whoever deletes the concert (ConcertsEndpoints)
+            e.HasOne(p => p.Concert).WithMany(c => c.Photos).HasForeignKey(p => p.ConcertId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.Act).WithMany().HasForeignKey(p => p.ActId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(p => p.Hash).IsUnique();
         });
     }
 

@@ -15,6 +15,8 @@
 
     // ---------- the page ----------
 
+    const HEART = `<svg class="want-heart" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17S2.5 12.4 2.5 7.2A4 4 0 0 1 10 5.3a4 4 0 0 1 7.5 1.9C17.5 12.4 10 17 10 17Z"/></svg>`;
+
     function gigHtml(c) {
         const a = act(c);
         const others = c.acts.filter((x) => x.band.id !== id);
@@ -57,9 +59,14 @@
                         ${past.length > 1 && first ? `<div><dt>First time</dt><dd>${first.year}</dd></div>` : ""}
                         ${next.length ? `<div><dt>Next</dt><dd>${esc(Gigs.countdownText(next[0]))}</dd></div>` : ""}
                     </dl>
+                    ${b.wantToSee || Auth.me.canEdit ? `<div class="stage-actions">
+                        ${Auth.me.canEdit ? `<button type="button" class="btn want-button" data-want aria-pressed="${b.wantToSee}">${HEART}Want to see${past.length ? " again" : ""}</button>` : `<span class="want-note">${HEART}On the Want to see list</span>`}
+                        ${Auth.me.canEdit && !next.length ? `<button type="button" class="btn" data-ticket>I've got a ticket</button>` : ""}
+                        ${!next.length ? `<a class="btn" href="https://www.google.com/search?q=${encodeURIComponent(`${b.name} tour dates`)}" target="_blank" rel="noopener">Look for dates</a>` : ""}
+                    </div>` : ""}
                     ${b.website || Auth.me.canEdit ? `<div class="stage-actions">
                         ${b.website ? `<a class="btn" href="${esc(b.website)}" target="_blank" rel="noopener">Their website</a>` : ""}
-                        ${Auth.me.canEdit ? `<button type="button" class="btn" data-edit>Edit</button><button type="button" class="btn" data-pictures>Choose pictures</button>` : ""}
+                        ${Auth.me.canEdit ? `<button type="button" class="btn" data-edit>Edit</button><button type="button" class="btn" data-pictures>Choose pictures</button>${list.length ? "" : `<button type="button" class="btn btn-danger" data-remove-band>Remove</button>`}` : ""}
                     </div>` : ""}
                 </div>
             </header>
@@ -82,6 +89,32 @@
         });
         root.querySelector("[data-edit]")?.addEventListener("click", editDetails);
         root.querySelector("[data-pictures]")?.addEventListener("click", choosePictures);
+        root.querySelector("[data-want]")?.addEventListener("click", want);
+        root.querySelector("[data-ticket]")?.addEventListener("click", () => Admin.openForm(null, { band: band.name }));
+        root.querySelector("[data-remove-band]")?.addEventListener("click", removeBand);
+    }
+
+    async function want(e) {
+        e.currentTarget.disabled = true;
+        try {
+            band = await api("PUT", `/api/bands/${id}/want`, { want: !band.wantToSee });
+            UI.showSuccess(band.wantToSee ? `${band.name} is on your Want to see list` : `Took ${band.name} off your Want to see list`);
+        } catch (error) {
+            UI.showError(error.message);
+        }
+        render();
+        root.querySelector("[data-want]")?.focus();
+    }
+
+    async function removeBand() {
+        const sure = await Auth.confirm({ title: `Remove ${band.name}?`, message: "They go with their pictures and details. You can add them again any time.", confirmLabel: "Remove", danger: true });
+        if (!sure) return;
+        try {
+            await api("DELETE", `/api/bands/${id}`);
+            location.href = "/bands";
+        } catch (error) {
+            UI.showError(error.message);
+        }
     }
 
     root.addEventListener("click", (e) => {
@@ -232,6 +265,15 @@
         band = await resp.json();
         concerts = list;
         render();
+        awaitPictures();
+    }
+
+    // one just added is still being looked up: its pictures come in by themselves, a few seconds later
+    let polls = 0, poll = null;
+    function awaitPictures() {
+        clearTimeout(poll);
+        if (band.synced || polls++ > 12) return;
+        poll = setTimeout(() => (document.hidden || document.querySelector(".overlay:not(.hidden)") ? awaitPictures() : App.reload()), 4000);
     }
     ConcertPopup.configure({ rows: theirs });
     window.App = {

@@ -43,9 +43,11 @@ public static class ConcertsEndpoints
             return await SaveAsync(req, c, db, writer, lookups, ct) ?? Results.Ok(ConcertDto.From(c));
         });
 
-        write.MapDelete("/{id:int}", async (int id, ConcertsDbContext db, ConcertWriter writer, CancellationToken ct) =>
+        write.MapDelete("/{id:int}", async (int id, ConcertsDbContext db, ConcertWriter writer, PhotoStore photos, CancellationToken ct) =>
         {
+            var keys = await db.Photos.Where(p => p.ConcertId == id).Select(p => p.Key).ToListAsync(ct);
             if (await db.Concerts.Where(c => c.Id == id).ExecuteDeleteAsync(ct) == 0) return Results.NotFound();
+            foreach (var key in keys) photos.Delete(key);
             await writer.RemoveUnusedAsync(ct);
             return Results.NoContent();
         });
@@ -111,7 +113,8 @@ public static class ConcertsEndpoints
         if (c.Id == 0) db.Concerts.Add(c);
         await db.SaveChangesAsync(ct);
         await writer.RemoveUnusedAsync(ct);
-        if (c.Acts.Any(a => a.Band.SyncedAt is null) || c.Tour is { LogoLookedUpAt: null } || c.Festival is { LogoLookedUpAt: null }) lookups.Wake();
+        if (c.Acts.Any(a => a.Band.SyncedAt is null) || c.Tour is { LogoLookedUpAt: null } || c.Festival is { LogoLookedUpAt: null }
+            || c.Venue is { Latitude: null, LookedUpAt: null }) lookups.Wake();
         return null;
     }
 
@@ -120,5 +123,5 @@ public static class ConcertsEndpoints
 
     /// <summary>Concerts with everything ConcertDto shows.</summary>
     public static IQueryable<Concert> Whole(IQueryable<Concert> q) =>
-        q.Include(c => c.Venue).Include(c => c.Tour).Include(c => c.Festival).Include(c => c.Acts).ThenInclude(a => a.Band).AsSplitQuery();
+        q.Include(c => c.Venue).Include(c => c.Tour).Include(c => c.Festival).Include(c => c.Photos).Include(c => c.Acts).ThenInclude(a => a.Band).AsSplitQuery();
 }

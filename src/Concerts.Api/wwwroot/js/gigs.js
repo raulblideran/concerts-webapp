@@ -151,17 +151,33 @@
     // "Ana", "Ana and Mihai", "Ana, Mihai and Dan"
     const listText = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-    // whether set lists (js/concert-popup.js, js/concert-form.js) and upcoming shows can be asked for, asked once
+    // whether set lists can be asked for (js/concert-popup.js, js/concert-form.js), asked once
     let status = null;
     const keys = () => (status ??= fetch("/api/lookup/status").then((r) => (r.ok ? r.json() : null)).catch(() => null));
     const setlistsOn = async () => !!(await keys())?.setlistFm;
-    const comingUpOn = async () => !!(await keys())?.ticketmaster;
+
+    // ---------- your photos ----------
+
+    const dayBefore = (day) => {
+        const [y, m, d] = parts(day);
+        return isoOf(new Date(y, m - 1, d - 1));
+    };
+    // the night a time belongs to: until six in the morning it's still the day before
+    const nightOf = (when) => (!when ? null : when.length > 10 && Number(when.slice(11, 13)) < 6 ? dayBefore(when.slice(0, 10)) : when.slice(0, 10));
+    // whose set a photo is from, at a festival, where that's been said
+    const actOf = (p, row) => (row && isFestival(row) && row.acts.find((a) => a.id === p.actId)) || null;
+    // which day of it: the band's own, or else when it was taken
+    const photoDay = (p, row) => actOf(p, row)?.day ?? nightOf(p.takenAt) ?? "";
+    const photoTitle = (p, row) => (actOf(p, row) ? `${actOf(p, row).band.name} at ${row.title}` : row.title);
 
     window.Gigs = {
         LISTS, normalise, loadAll, isFestival, headliners, openers, bill, titled, lead, today, isoOf, longDate, shortDate, weekday,
         whenText, whenShort, sortDate, countdown, countdownText, daysUntil, placeText, address, mapUrl,
-        cover, bandCover, logo, logoIsDark, initials, ratingHtml, price, listText, setlistsOn, comingUpOn,
+        cover, bandCover, logo, logoIsDark, initials, ratingHtml, price, listText, setlistsOn,
         editUrl: (id) => `/concerts/${id}/edit`,
+        // one of your photos: full, screen (up to 2560 pixels) or small (800)
+        dayBefore, nightOf, actOf, photoDay, photoTitle,
+        photoUrl: (p, size) => `/api/photos/${p.id}/${size}?v=${p.v}`,
         bandUrl: (id) => `/bands/${id}`,
         // where a concert opens: its page, with its popup open
         link: (row) => `${LISTS[row.list].page}?concert=${row.id}`,

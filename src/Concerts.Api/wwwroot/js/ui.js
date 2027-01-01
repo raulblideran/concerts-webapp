@@ -84,10 +84,7 @@
     const VIEW_ICONS = {
         stage: icon(`<path d="M1 3h18v9H1z"/><path d="M1 14h3v4H1zm5 0h3v4H6zm5 0h3v4h-3zm5 0h3v4h-3z"/>`),
         grid: icon(`<path d="M2 2h4v7H2zm6 0h4v7H8zm6 0h4v7h-4zM2 11h4v7H2zm6 0h4v7H8zm6 0h4v7h-4z"/>`),
-        spines: icon(`<path d="M1 3h3v13H1zm4 0h2v13H5zm3 0h4v13H8zm5.5.6 2.6-.7 3.4 12.6-2.6.7zM1 17h18v1.5H1z"/>`),
         flow: icon(`<path d="M6.5 3h7v14h-7zM1 6l3.5-1v10L1 14zm18 0-3.5-1v10l3.5-1z"/>`),
-        wall: icon(`<path d="M1 1h9v11H1zm10 0h4v5h-4zm5 0h3v5h-3zm-5 6h4v5h-4zm5 0h3v5h-3zM1 13h4v6H1zm5 0h4v6H6zm5 0h8v6h-8z"/>`),
-        scenes: icon(`<path d="M1 3h8.5v6H1zm9.5 0H19v6h-8.5zM1 11h8.5v6H1zm9.5 0H19v6h-8.5z"/>`),
         table: icon(`<path d="M1 3h18v3H1zm0 4.5h18V9H1zm0 3h18V12H1zm0 3h18V15H1zm0 3h18V18H1z"/>`),
     };
 

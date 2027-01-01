@@ -1,4 +1,4 @@
-// The form as a page of its own: /concerts/new and /concerts/{id}/edit. Needs auth.js, gigs.js and concert-form.js.
+// The form as a page of its own: /concerts/new (?upcoming, ?upcoming&band=Ghost) and /concerts/{id}/edit. Needs auth.js, gigs.js and concert-form.js.
 
 (function () {
     const { esc } = Auth;
@@ -65,9 +65,11 @@
             back.textContent = `Back to ${row.title}`;
         }
         mounted = true;
+        const params = new URLSearchParams(location.search);
         form = ConcertForm.mount(root, row, {
             all: rows,
-            list: new URLSearchParams(location.search).has("upcoming") ? "upcoming" : "seen",
+            list: params.has("upcoming") ? "upcoming" : "seen",
+            band: params.get("band"),
             async onCancel() {
                 if (form.isDirty() && !(await Auth.confirmDiscard())) return;
                 form.markClean(); // asked already: not again on the way out

@@ -20,6 +20,7 @@ let currentSort = DEFAULT_SORT;
 // on the same one, e.g. /?band=creeper&rating=9 ----------
 
 const VIEW_KEY = `display:${IS_UPCOMING ? "upcoming" : "concerts"}`; // each page's <head> script reads it too
+const VIEWS = Views.options("stage", ["grid"]);
 
 (function readUrl() {
     const p = new URLSearchParams(location.search);
@@ -27,7 +28,7 @@ const VIEW_KEY = `display:${IS_UPCOMING ? "upcoming" : "concerts"}`; // each pag
     if (option) markSort(option);
     if (p.get("q")) searchBox.value = p.get("q");
     // the view switch remembers its choice in this browser; a link's choice wins
-    if (p.get("view") in Views.LIST)
+    if (VIEWS.some(([v]) => v === p.get("view")))
         try {
             localStorage.setItem(VIEW_KEY, p.get("view"));
         } catch {
@@ -285,7 +286,7 @@ function sortCards() {
 const view = UI.viewToggle($id("viewToggle"), () => {
     searchCards();
     writeUrl({ now: true });
-}, { key: VIEW_KEY, views: Views.options("stage") });
+}, { key: VIEW_KEY, views: VIEWS });
 
 let tableSort = IS_UPCOMING ? { key: "date", dir: "asc" } : { key: "date", dir: "desc" };
 const COLUMNS = [
@@ -302,29 +303,10 @@ const COLUMNS = [
 
 const open = (row) => ConcertPopup.open(row);
 
-// Bring a concert into view behind its popup: onto the stage, or scrolled to in the other views
+// Bring a concert into view behind its popup: onto the stage, or to the front of the cover flow
 function showInView(row) {
     if (view.get() === "stage") Stage.select(row.id);
-    else if (Views.has(view.get())) Views.select(row.id);
-    else if (view.get() === "grid") $id("cardsGrid").children[shownRows.indexOf(row)]?.scrollIntoView({ block: "center" });
-}
-
-const openersText = (row) => {
-    const o = Gigs.bill(row).map((a) => a.band.name);
-    return o.length ? `${Gigs.isFestival(row) ? "" : "with "}${o.length > 5 ? `${o.slice(0, 4).join(", ")} and ${o.length - 4} more` : Gigs.listText(o)}` : "";
-};
-
-function cardHtml(row) {
-    return `
-        <div class="card-art"><div class="card-poster">${Gigs.cover(row)}</div>${Gigs.ratingHtml(row.rating)}</div>
-        <div class="card-body">
-            <h3 class="card-title">${esc(row.title)}</h3>
-            <p class="card-when${IS_UPCOMING ? " is-upcoming" : ""}">${esc(IS_UPCOMING ? Gigs.countdownText(row) : Gigs.whenShort(row))}</p>
-            <div class="card-more">
-                ${openersText(row) ? `<p class="card-line">${esc(openersText(row))}</p>` : ""}
-                ${row.venue ? `<p class="card-line">${esc(Gigs.placeText(row))}</p>` : ""}
-            </div>
-        </div>`;
+    else if (view.get() === "flow") Views.select(row.id);
 }
 
 const EMPTY = {
@@ -337,12 +319,12 @@ function displayCards(data) {
     shownRows = data;
     const v = view.get();
     Views.setBanner(v);
-    const own = data.length > 0 && v !== "grid" && v !== "table"; // drawn by stage.js or views.js
+    const own = data.length > 0 && v !== "table"; // drawn by stage.js or views.js
     grid.classList.toggle("is-view", own);
     grid.classList.toggle("is-table", v === "table" && data.length > 0);
     if (own) {
         if (v === "stage") Stage.render(grid, data, { sort: currentSort, onOpen: open });
-        else Views.render(v, grid, data, { sort: currentSort, onOpen: open });
+        else Views.render(grid, data, { onOpen: open });
         return;
     }
     if (!data.length) {
@@ -351,25 +333,14 @@ function displayCards(data) {
         grid.querySelector("[data-clear-filters]")?.addEventListener("click", () => filters.clear());
         return;
     }
-    if (v === "table") {
-        // the popup's previous and next follow the table's order
-        shownRows = UI.renderTable(grid, {
-            rows: data, columns: COLUMNS, sort: tableSort, caption: Gigs.LISTS[LIST].name, onRow: open,
-            onSort(s) {
-                tableSort = s;
-                displayCards(data);
-            },
-        });
-        return;
-    }
-    grid.replaceChildren(...data.map((row) => {
-        const card = document.createElement("button");
-        card.type = "button";
-        card.className = "card";
-        card.onclick = () => open(row);
-        card.innerHTML = cardHtml(row);
-        return card;
-    }));
+    // the popup's previous and next follow the table's order
+    shownRows = UI.renderTable(grid, {
+        rows: data, columns: COLUMNS, sort: tableSort, caption: Gigs.LISTS[LIST].name, onRow: open,
+        onSort(s) {
+            tableSort = s;
+            displayCards(data);
+        },
+    });
 }
 
 // ---------- the popup (js/concert-popup.js), and what admin.js uses ----------

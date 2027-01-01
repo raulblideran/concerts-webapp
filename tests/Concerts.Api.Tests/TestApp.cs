@@ -18,6 +18,9 @@ public class TestApp : WebApplicationFactory<Program>
     private readonly SqliteConnection _keepAlive;
     private readonly string _keysDir = Path.Combine(Path.GetTempPath(), $"concerts-keys-{Guid.NewGuid():N}");
 
+    /// <summary>Where the app keeps its photos.</summary>
+    public string PhotosDir { get; } = Path.Combine(Path.GetTempPath(), $"concerts-photos-{Guid.NewGuid():N}");
+
     public TestApp()
     {
         _keepAlive = new SqliteConnection(ConnectionString);
@@ -28,7 +31,6 @@ public class TestApp : WebApplicationFactory<Program>
     public FakeWeb Web { get; } = new();
 
     public virtual string SetlistFmKey => "test-key";
-    public virtual string TicketmasterKey => "test-key";
 
     private string ConnectionString => $"Data Source=file:{_dbName}?mode=memory&cache=shared";
 
@@ -37,12 +39,12 @@ public class TestApp : WebApplicationFactory<Program>
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Concerts", ConnectionString);
         builder.UseSetting("DataProtection:KeysPath", _keysDir);
+        builder.UseSetting("Photos:Path", PhotosDir);
         builder.UseSetting("Auth:RequireMfa", "true");
         // no test ever calls another site: every client's requests go to Web, which only knows what a test tells it
         builder.UseSetting("Lookup:Background", "false");
         builder.UseSetting("Lookup:Paced", "false");
         builder.UseSetting("Lookup:SetlistFmKey", SetlistFmKey);
-        builder.UseSetting("Lookup:TicketmasterKey", TicketmasterKey);
         builder.ConfigureTestServices(services => services.ConfigureAll<HttpClientFactoryOptions>(o =>
             o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = Web)));
     }
@@ -73,7 +75,8 @@ public class TestApp : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         _keepAlive.Dispose();
-        try { Directory.Delete(_keysDir, recursive: true); } catch (IOException) { }
+        foreach (var dir in new[] { _keysDir, PhotosDir })
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
     }
 
     public record SetupDto(string SharedKey, string OtpauthUri);

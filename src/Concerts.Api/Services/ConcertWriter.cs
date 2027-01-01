@@ -55,6 +55,7 @@ public class ConcertWriter(ConcertsDbContext db)
         if (venue is null) c.VenueId = null;
 
         ApplyActs(req.Acts, bands, c);
+        if (c.IsUpcoming(UkTime.Today())) foreach (var band in bands) band.WantToSee = false; // you've got a ticket
 
         var headliner = c.Acts.OrderBy(a => a.Order).FirstOrDefault(a => a.Role == ActRole.Headliner)?.Band;
         c.Tour = req.Kind == ConcertKind.Concert && !string.IsNullOrWhiteSpace(req.Tour) ? await TourAsync(req.Tour.Trim(), headliner, ct) : null;
@@ -137,12 +138,12 @@ public class ConcertWriter(ConcertsDbContext db)
         return festival;
     }
 
-    /// <summary>Removes the tours, festivals, venues and bands no concert has any more. Call it after saving.</summary>
+    /// <summary>Removes the tours, festivals, venues and bands no concert has any more, except bands you added yourself. Call it after saving.</summary>
     public async Task RemoveUnusedAsync(CancellationToken ct = default)
     {
         await db.Tours.Where(t => !t.Concerts.Any()).ExecuteDeleteAsync(ct);
         await db.Festivals.Where(f => !f.Concerts.Any()).ExecuteDeleteAsync(ct);
         await db.Venues.Where(v => !v.Concerts.Any()).ExecuteDeleteAsync(ct);
-        await db.Bands.Where(b => !b.Acts.Any()).ExecuteDeleteAsync(ct);
+        await db.Bands.Where(b => !b.Acts.Any() && !b.Kept).ExecuteDeleteAsync(ct);
     }
 }
